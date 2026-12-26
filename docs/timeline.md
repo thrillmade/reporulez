@@ -13,9 +13,10 @@ PR's CI run, so this file is always coherent with current `main`.
 ---
 
 
-## 2026-12
+## 2026-12 (3 decisions)
 
-- **2026-12-25** — No preset requires the clud-bug-review check *(fix/presets-without-clud-bug)* — [decisions-branches/fix__presets-without-clud-bug.md](decisions-branches/fix__presets-without-clud-bug.md)
+- **2026-12-25** — `--extra-check` works with every preset *(fix/presets-without-clud-bug)* — [decisions-branches/fix__presets-without-clud-bug.md](decisions-branches/fix__presets-without-clud-bug.md)
+- *... 1 more decision ...*
 - **2026-12-23** — The weekly clud-bug updater is gone *(chore/no-clud-bug-updater)* — [decisions-branches/chore__no-clud-bug-updater.md](decisions-branches/chore__no-clud-bug-updater.md)
 
 ## 2026-11 (3 decisions)
