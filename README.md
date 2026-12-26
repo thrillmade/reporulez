@@ -15,14 +15,14 @@ the default branch), force pushes and default-branch deletions are blocked, line
 required, squash-only merges, stale reviews dismissed on push, and
 **any** review thread that gets created must be resolved before merge.
 
-**What it does *not* enforce until you pick a variant:** that a review actually happens,
-and that CI checks pass. The `baseline` variant is the structural floor only. The
+**What it does *not* enforce:** that a review actually happens (no variant requires a
+review check), and, until you pick `skdd` or add checks, that CI passes. The `baseline` variant is the structural floor only. The
 `clud-bug` variant currently adds nothing to `baseline` (see [Variants](#variants)). The `skdd` variant
 adds the logmind check set. The `public-guard`
 variant adds a required **human** code-owner approval for repos with outside contributors.
 With `baseline` alone, the structural rules above are the only merge gates, and an empty
-PR can be self-merged — layer a variant (or add a `required_status_checks` rule in the UI)
-to gate on an actual review.
+PR can be self-merged — pass `--extra-check` (or add a `required_status_checks` rule in the UI)
+to gate on your own checks, or use `public-guard` / `--human-review` for a human approval.
 
 The `--human-review` flag layers on a required human approval if you want a person in the
 loop as well.
@@ -57,9 +57,8 @@ curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply
 `--extra-check 'CONTEXT NAME'` is repeatable and appends project-specific status
 check contexts to the variant's `required_status_checks` list at apply time. Lets
 a single command match a project's actual CI without forking the variant JSON.
-Only works against variants that ship `required_status_checks`
-(`skdd`); errors cleanly on `baseline`/`clud-bug`/`public-guard` since they
-omit that rule.
+Works with every variant: `baseline`, `clud-bug`, and `public-guard` ship no
+such rule, so it makes a strict one holding exactly the checks you give.
 
 Every variant above ships `bypass_actors` pre-populated with the **Repository
 admin** role — unconditionally, not just for `skdd`. `--bypass-admin` is an
@@ -86,13 +85,17 @@ All variants share the structural rules: PR required, force push and deletion bl
 linear history, squash-only merges, dismiss stale reviews, all threads must resolve.
 The `baseline`, `clud-bug`, and `public-guard` variants **omit** a `required_status_checks` rule
 (GitHub's API rejects an empty list, and we can't know your CI workflow names) — add the
-rule with your contexts manually after install. The `skdd` variant ships that
+rule with your contexts manually after install, or pass `--extra-check`. The `skdd` variant ships that
 rule with the toolchain contexts.
 
 > **No variant requires `clud-bug-review`.** The hosted clud-bug GitHub App that posted
 > it was turned off on 2026-12-25, so requiring it would block every merge. A repository
-> that already requires it keeps it until the rule is changed: `apply.sh` treats the removal
-> as a weakening and needs `--allow-weakening`. `check-derived-docs`/`check-decisions`/`check-links`
+> that already requires it keeps it until the rule is changed. To drop only that check,
+> remove that one entry in GitHub's settings (Settings → Rules → Rulesets), or run
+> `apply.sh` again with every check you want to keep as `--extra-check`, plus
+> `--allow-weakening`. Read the dry run first: `--allow-weakening` alone, with a preset
+> that has no status-check rule, deletes the whole rule, your own checks included. A kept
+> check comes back by name only, without any App pin it had. `check-derived-docs`/`check-decisions`/`check-links`
 > in `skdd` are context-only: they're plain Actions workflow checks (no dedicated App id to
 > pin). `bin/validate-ruleset.sh` still rejects an unpinned `clud-bug-review` entry.
 
@@ -401,8 +404,8 @@ When `bin/ruleset-compare.sh` is not beside the script (the `curl | bash` path),
 1. **Add a `Require status checks to pass` rule** with your CI workflow names.
    - **`baseline` / `clud-bug` / `public-guard` variants:** the ruleset ships without this rule
      (GitHub's API rejects an empty list, and we can't know your workflow names).
-     Add it via Settings → Rules → Rulesets → `reporulez-default` → "Require
-     status checks to pass".
+     Pass `--extra-check` to `apply.sh`, or add it via Settings → Rules → Rulesets →
+     `reporulez-default` → "Require status checks to pass".
    - **`skdd` variant: skip this step.** The ruleset already ships
      this rule with the three toolchain contexts (`check-derived-docs`,
      `check-decisions`, `check-links`) and strict mode on.

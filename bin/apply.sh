@@ -91,9 +91,9 @@
 # --extra-check 'CONTEXT NAME' is repeatable and adds project-specific status
 # check contexts (e.g. pytest matrix slots) to the ruleset's required_status_checks
 # list at apply time. Lets a single apply.sh call match a project's actual CI
-# without forking the variant JSON. Requires the chosen variant to ship a
-# required_status_checks rule — works with skdd; errors out cleanly
-# on baseline/clud-bug/public-guard (which don't ship that rule).
+# without forking the variant JSON. Works with every variant: one that ships no
+# required_status_checks rule (baseline/clud-bug/public-guard) gets a strict
+# rule holding exactly the given checks.
 #
 # --with-dependabot=<ecosystem> writes the matching templates/dependabot/<eco>.yml
 # template to the target repo's .github/dependabot.yml in the same apply.sh call.
@@ -293,12 +293,17 @@ fi
 
 # Patch required_status_checks with each --extra-check value. Lets a single
 # apply.sh call add project-specific contexts (e.g. pytest matrix slots) without
-# forking the variant JSON. The variant must already ship a required_status_checks
-# rule (skdd does); other variants omit
-# that rule because GitHub's API rejects an empty checks list.
+# forking the variant JSON. A variant without a required_status_checks rule
+# (GitHub's API rejects an empty checks list, so it can't ship one) gets a
+# strict one here.
 if [[ ${#EXTRA_CHECKS[@]} -gt 0 ]]; then
-  echo "$RULESET_JSON" | jq -e '.rules | any(.type == "required_status_checks")' >/dev/null \
-    || die "--extra-check requires a variant that ships required_status_checks (use skdd, or skip --extra-check and add the rule manually in the UI)"
+  RULESET_JSON="$(echo "$RULESET_JSON" | jq '
+    if any(.rules[]; .type == "required_status_checks") then . else
+      .rules += [{type: "required_status_checks", parameters: {
+        strict_required_status_checks_policy: true,
+        do_not_enforce_on_create: false,
+        required_status_checks: []}}]
+    end')"
   for ctx in "${EXTRA_CHECKS[@]}"; do
     info "Adding required status check context: $ctx"
     RULESET_JSON="$(echo "$RULESET_JSON" | CTX="$ctx" jq '
@@ -585,8 +590,9 @@ EOF
 *)
   cat >&2 <<EOF
   1. Add a 'Require status checks to pass' rule with your CI workflow names via
-     Settings -> Rules -> Rulesets -> '$RULESET_NAME' -> Require status checks to pass.
-     (The baseline ruleset ships without this rule because GitHub's API rejects an empty list.)
+     Settings -> Rules -> Rulesets -> '$RULESET_NAME' -> Require status checks to pass,
+     unless you already passed them with --extra-check.
+     (The preset ships without this rule because GitHub's API rejects an empty list.)
   2. (Optional) Drop in templates/CODEOWNERS and templates/pull_request_template.md.
   3. Confirm an AI reviewer GitHub App (e.g. clud-bug, CodeRabbit) is installed and
      configured to comment on every PR, so the thread-resolution gate has something to gate on.

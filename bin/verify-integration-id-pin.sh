@@ -106,9 +106,15 @@ that matters -- phase 1 below intentionally posts a fake passing check.
 
 0) One-time setup on the scratch repo:
    - Apply a ruleset with the integration_id-pinned entry (manual, one-time --
-     this script does not do it for you). No preset carries the entry: add
-     {"context": "clud-bug-review", "integration_id": $CLUD_BUG_INTEGRATION_ID}
-     to a required_status_checks rule in a copy of rulesets/skdd.json first:
+     this script does not do it for you). No preset carries the entry: in a
+     copy of rulesets/baseline.json, add to "rules" a status-check rule that
+     holds only that entry (any other required check would block the PR by
+     itself and hide the result):
+       {"type": "required_status_checks", "parameters": {
+         "strict_required_status_checks_policy": true,
+         "required_status_checks": [
+           {"context": "clud-bug-review", "integration_id": $CLUD_BUG_INTEGRATION_ID}]}}
+     Then apply the copy:
        gh api --method POST repos/$REPO/rulesets \\
          --input <your-copy>.json
    - Open a PR on $REPO so there is a commit/PR to test against.
