@@ -26,9 +26,9 @@ development. The installer (`bin/apply.sh`, a dry run unless `--apply`) tunes ta
 settings (auto-merge, squash-only, delete-on-merge) and writes a ruleset that requires
 PRs, blocks force pushes and default-branch deletions, enforces thread
 resolution, and layers on a review gate depending on variant. Four variants
-— `baseline` (structural floor only), `clud-bug` (adds the `clud-bug-review`
-required status check), `skdd` (adds the full clud-bug + logmind toolchain
-check set), and `public-guard` (adds a required human code-owner approval)
+— `baseline` (structural floor only), `clud-bug` (currently the same rules as
+`baseline`), `skdd` (adds the logmind check set), and `public-guard` (adds a
+required human code-owner approval)
 — plus a `--human-review` flag. `bin/apply-org.sh` compares the org-level
 presets (`rulesets/org-*.json`) with the live org rulesets, and applies one
 only with `--apply`.

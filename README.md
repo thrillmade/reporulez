@@ -15,14 +15,14 @@ the default branch), force pushes and default-branch deletions are blocked, line
 required, squash-only merges, stale reviews dismissed on push, and
 **any** review thread that gets created must be resolved before merge.
 
-**What it does *not* enforce until you pick a variant:** that a review actually happens,
-and that CI checks pass. The `baseline` variant is the structural floor only. The
-`clud-bug` variant adds the `clud-bug-review` required status check. The `skdd` variant
-adds the full thrillmade-toolchain check set (clud-bug + logmind). The `public-guard`
+**What it does *not* enforce:** that a review actually happens (no variant requires a
+review check), and, until you pick `skdd` or add checks, that CI passes. The `baseline` variant is the structural floor only. The
+`clud-bug` variant currently adds nothing to `baseline` (see [Variants](#variants)). The `skdd` variant
+adds the logmind check set. The `public-guard`
 variant adds a required **human** code-owner approval for repos with outside contributors.
 With `baseline` alone, the structural rules above are the only merge gates, and an empty
-PR can be self-merged — layer a variant (or add a `required_status_checks` rule in the UI)
-to gate on an actual review.
+PR can be self-merged — pass `--extra-check` (or add a `required_status_checks` rule in the UI)
+to gate on your own checks, or use `public-guard` / `--human-review` for a human approval.
 
 The `--human-review` flag layers on a required human approval if you want a person in the
 loop as well.
@@ -42,15 +42,11 @@ curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply
 curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply.sh \
   | bash -s -- owner/repo --apply
 
-# clud-bug review gate (requires the clud-bug-review status check):
-curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply.sh \
-  | bash -s -- owner/repo clud-bug --apply
-
 # Public repo with outside contributors — require a HUMAN code-owner approval:
 curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply.sh \
   | bash -s -- owner/repo public-guard --apply
 
-# Full clud-bug + logmind stack (canonical 4 contexts ship in the variant),
+# logmind stack (3 contexts ship in the variant),
 # plus your project's pytest matrix as extra required checks:
 curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply.sh \
   | bash -s -- owner/repo skdd --apply \
@@ -61,9 +57,8 @@ curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply
 `--extra-check 'CONTEXT NAME'` is repeatable and appends project-specific status
 check contexts to the variant's `required_status_checks` list at apply time. Lets
 a single command match a project's actual CI without forking the variant JSON.
-Only works against variants that ship `required_status_checks`
-(`skdd`, `clud-bug`); errors cleanly on `baseline`/`public-guard` since they deliberately
-omit that rule.
+Works with every variant: `baseline`, `clud-bug`, and `public-guard` ship no
+such rule, so it makes a strict one holding exactly the checks you give.
 
 Every variant above ships `bypass_actors` pre-populated with the **Repository
 admin** role — unconditionally, not just for `skdd`. `--bypass-admin` is an
@@ -78,8 +73,8 @@ Requires the [`gh`](https://cli.github.com) CLI authenticated against the target
 | Variant | Required status checks | Human approval | Use when |
 |---|---|---|---|
 | `baseline` (default) | none — structural floor only | no | Any repo, public or private — the secure minimum (PR required, no force-push/deletion, linear, squash-only, threads must resolve). Layer checks/approval as needed. *(`external` is a deprecated alias for `baseline`.)* |
-| `clud-bug` | `clud-bug-review` (pinned to App `3944857`) — **strict** | no | Repos that run [**clud-bug**](https://github.com/thrillmade/clud-bug) reviews and want the review to gate merges (but not logmind). |
-| `skdd` | `clud-bug-review` (pinned to App `3944857`), `check-derived-docs`, `check-decisions`, `check-links` — **strict** | no | The **canonical [SkDD](https://github.com/thrillmade/protocol)-toolchain ruleset** (protocol SPEC §7) — thrillmade-toolchain repos ([**clud-bug**](https://github.com/thrillmade/clud-bug) / [**logmind**](https://logmind.dev) / protocol). Both tools must be installed. *(Renamed from `clud-bug-logmind`, still a deprecated alias.)* |
+| `clud-bug` | none — currently the same rules as `baseline` | no | Kept so existing commands still work. |
+| `skdd` | `check-derived-docs`, `check-decisions`, `check-links` — **strict** | no | The **[SkDD](https://github.com/thrillmade/protocol)-toolchain ruleset** (protocol SPEC §7) — thrillmade-toolchain repos ([**clud-bug**](https://github.com/thrillmade/clud-bug) / [**logmind**](https://logmind.dev) / protocol). logmind must be installed. *(Renamed from `clud-bug-logmind`, still a deprecated alias.)* |
 | `public-guard` | none (advisory checks don't count) | **yes — code-owner, 1 approval** | **Public** repos with outside contributors: an outsider's fork PR needs a **human** maintainer/code-owner approval. A bot review check is advisory and never substitutes. Requires a CODEOWNERS file. |
 
 > The old `copilot` variant (GitHub's built-in reviewer) has been removed. An `agentic` variant — a scoped bot bypass for bot-merged internal PRs — is planned.
@@ -88,24 +83,21 @@ Requires the [`gh`](https://cli.github.com) CLI authenticated against the target
 
 All variants share the structural rules: PR required, force push and deletion blocked,
 linear history, squash-only merges, dismiss stale reviews, all threads must resolve.
-The `baseline` and `public-guard` variants **deliberately omit** a `required_status_checks` rule
+The `baseline`, `clud-bug`, and `public-guard` variants **omit** a `required_status_checks` rule
 (GitHub's API rejects an empty list, and we can't know your CI workflow names) — add the
-rule with your contexts manually after install. The `clud-bug` and `skdd` variants ship that
-rule with the canonical contexts.
+rule with your contexts manually after install, or pass `--extra-check`. The `skdd` variant ships that
+rule with the toolchain contexts.
 
-> **Un-forgeability (`integration_id` pin):** the `clud-bug-review` entry in both the
-> `clud-bug` and `skdd` variants pins `"integration_id": 3944857` — the `clud-bug[bot]`
-> GitHub App's own ID — in addition to the `context` name. Without it, `context` alone is
-> forgeable: **any** token with `statuses:write` (a PAT, a workflow's default
-> `GITHUB_TOKEN`, another app) can post a check named `clud-bug-review` and satisfy the
-> gate, and because GitHub resolves a required status check by taking the latest
-> report for that context/name, a forged report posted after the real one wins. Per
-> GitHub's docs, once `integration_id` is set, "if the status is set by any other
-> person or integration, merging won't be allowed" — only App `3944857` can satisfy
-> that entry. `check-derived-docs`/`check-decisions`/`check-links` in `skdd` are
-> deliberately left context-only: they're plain Actions workflow checks (no dedicated
-> App id to pin). See [`bin/verify-integration-id-pin.sh`](bin/verify-integration-id-pin.sh)
-> for the forged-vs-genuine verification harness and manual run instructions.
+> **No variant requires `clud-bug-review`.** The hosted clud-bug GitHub App that posted
+> it was turned off on 2026-12-25, so requiring it would block every merge. A repository
+> that already requires it keeps it until the rule is changed. To drop only that check,
+> remove that one entry in GitHub's settings (Settings → Rules → Rulesets), or run
+> `apply.sh` again with every check you want to keep as `--extra-check`, plus
+> `--allow-weakening`. Read the dry run first: `--allow-weakening` alone, with a preset
+> that has no status-check rule, deletes the whole rule, your own checks included. A kept
+> check comes back by name only, without any App pin it had. `check-derived-docs`/`check-decisions`/`check-links`
+> in `skdd` are context-only: they're plain Actions workflow checks (no dedicated App id to
+> pin). `bin/validate-ruleset.sh` still rejects an unpinned `clud-bug-review` entry.
 
 > **Note on `skdd`'s strict mode:** `strict_required_status_checks_policy: true`
 > in this variant is load-bearing for logmind v0.2's per-PR derived-file model (`docs/timeline.md`
@@ -170,10 +162,10 @@ ruleset, and so does pointing `bin/validate-ruleset.sh` straight at any of
 requests that modify its own workflow files under `.github/workflows/clud-bug-*.yml`.
 This is a self-mod guard — without it, a malicious PR could rewrite the reviewer
 to rubber-stamp itself. The cost is that *legitimate* self-mod PRs (e.g. routine
-`npx clud-bug upgrade` version bumps) also fail the required `clud-bug-review`
-check and deadlock against `required_status_checks`. This is the sharpest example
-of SPEC 6.6's general point, not a special case of it — `skdd` and `clud-bug`
-just make the deadlock visible sooner because they ship `required_status_checks`.
+`npx clud-bug upgrade` version bumps) also fail the `clud-bug-review`
+check and, where a ruleset requires it, deadlock against `required_status_checks`. No
+variant here requires it; the case is an example of SPEC 6.6's general point, not a
+special case of it.
 
 Three ways out of a deadlocked self-mod PR:
 1. **The admin bypass (on by default on every variant):** a repo admin can merge
@@ -410,13 +402,13 @@ When `bin/ruleset-compare.sh` is not beside the script (the `curl | bash` path),
 ## After install — manual steps
 
 1. **Add a `Require status checks to pass` rule** with your CI workflow names.
-   - **`baseline` / `public-guard` variants:** the ruleset ships without this rule
+   - **`baseline` / `clud-bug` / `public-guard` variants:** the ruleset ships without this rule
      (GitHub's API rejects an empty list, and we can't know your workflow names).
-     Add it via Settings → Rules → Rulesets → `reporulez-default` → "Require
-     status checks to pass".
+     Pass `--extra-check` to `apply.sh`, or add it via Settings → Rules → Rulesets →
+     `reporulez-default` → "Require status checks to pass".
    - **`skdd` variant: skip this step.** The ruleset already ships
-     this rule with the four canonical contexts (`clud-bug-review`,
-     `check-derived-docs`, `check-decisions`, `check-links`) and strict mode on.
+     this rule with the three toolchain contexts (`check-derived-docs`,
+     `check-decisions`, `check-links`) and strict mode on.
      Editing the rule manually here will clobber those contexts.
 2. **Drop in templates** if you want:
    ```sh
@@ -479,13 +471,10 @@ When `bin/ruleset-compare.sh` is not beside the script (the `curl | bash` path),
    > Rulesets → `reporulez-default` → add Repository admin to `Bypass list`)
    > or temporarily deleting the existing ruleset before re-applying.
 3. **Verify entitlement / app install:**
-   - `clud-bug` variant: [clud-bug](https://github.com/thrillmade/clud-bug) must be installed —
-     the `clud-bug-review` check comes from its workflow; without it, PRs block forever under strict mode.
-   - `skdd` variant: **both** [clud-bug](https://github.com/thrillmade/clud-bug)
-     **and** [logmind](https://logmind.dev) must be installed on the target repo
-     (run `npx clud-bug init` and `logmind init --all-agents --install-hook`).
-     The shipped `required_status_checks` rule pins four contexts that come from
-     those tools' workflows; if either tool is missing, those checks will never
+   - `skdd` variant: [logmind](https://logmind.dev) must be installed on the target repo
+     (run `logmind init --all-agents --install-hook`).
+     The shipped `required_status_checks` rule pins three contexts that come from
+     its workflows; if it is missing, those checks will never
      report and every PR will block forever (`strict_required_status_checks_policy: true`).
 
 ## Validating a ruleset before it applies

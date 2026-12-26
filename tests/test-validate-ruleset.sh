@@ -80,6 +80,13 @@ for f in "$REPO_ROOT"/rulesets/*.json; do
     "$VALIDATOR" "$f"
 done
 
+# No shipped preset may require clud-bug-review: the hosted App that posted it
+# was turned off on 2026-12-25, so requiring it blocks every merge.
+for f in "$REPO_ROOT"/rulesets/*.json; do
+  assert_case "$(basename "$f") does not require clud-bug-review" 1 "false" \
+    jq -e 'any(.rules[].parameters.required_status_checks[]?; .context == "clud-bug-review")' "$f"
+done
+
 # org-baseline.json carries OrganizationAdmin first on its bypass list (it
 # also carries RepositoryRole entries, as the live ruleset does), and keeps
 # OrganizationAdmin ON PURPOSE (reporulez PR #69 panel, pass 2): it is the
@@ -121,13 +128,12 @@ assert_case "wrong integration_id on clud-bug-review is flagged" 1 \
   "expected 3944857" \
   "$VALIDATOR" "$FIXTURES/wrong-integration-id.json"
 
-assert_case "real skdd.json (has the correct pin) does not trip integration-id-pin" 0 \
+assert_case "real skdd.json does not trip integration-id-pin" 0 \
   "is valid" \
   "$VALIDATOR" "$REPO_ROOT/rulesets/skdd.json"
-# skdd.json ships a correctly-pinned clud-bug-review context AND (as of the
-# admin-bypass-required fix below) a baked-in Repository admin bypass, so
-# it's fully valid standalone -- not just "doesn't trip integration-id-pin
-# while still failing something else". The case above (missing/wrong pin)
+# skdd.json ships a baked-in Repository admin bypass (the
+# admin-bypass-required fix below), so it's fully valid standalone -- not just "doesn't trip integration-id-pin
+# while still failing something else". The cases above (missing/wrong pin)
 # asserts the check fires when it should; this asserts the real shipped file
 # doesn't false-positive on it.
 

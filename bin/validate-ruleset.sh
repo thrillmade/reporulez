@@ -63,8 +63,10 @@
 #     context — so an unpinned check is forgeable by a PAT, a workflow's
 #     default GITHUB_TOKEN, or another App. `integration_id` pins the check
 #     to the one identity allowed to post it. Today that applies to exactly
-#     one context reporulez ships: `clud-bug-review`, produced by the
-#     clud-bug[bot] GitHub App (id 3944857 — see
+#     one context: `clud-bug-review`, produced by the
+#     clud-bug[bot] GitHub App (id 3944857). No shipped preset requires it
+#     since that hosted App was turned off on 2026-12-25; the check still
+#     covers any ruleset, live or hand-edited, that does (see
 #     docs/decisions-branches/feat-z6-integration-id-pin.md and
 #     bin/verify-integration-id-pin.sh for the forged-vs-genuine proof).
 #     `check-derived-docs` / `check-decisions` / `check-links` are plain
@@ -254,9 +256,8 @@ echo "$RULESET_JSON" | jq -e . >/dev/null 2>&1 \
 echo "$RULESET_JSON" | jq -se 'length == 1 and (.[0] | type == "object")' >/dev/null 2>&1 \
   || die "$SOURCE_LABEL is not exactly one JSON object -- nothing was validated"
 
-# The clud-bug[bot] GitHub App's own id. The one App-backed required check
-# reporulez ships (clud-bug-review) must be pinned to exactly this, per
-# integration-id-pin above.
+# The clud-bug[bot] GitHub App's own id. A clud-bug-review required check must
+# be pinned to exactly this, per integration-id-pin above.
 CLUD_BUG_INTEGRATION_ID=3944857
 
 # The jq program lives in its own temp file (not an inline --arg string) so
