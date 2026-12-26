@@ -69,8 +69,8 @@
 # for what that does to the pre-apply validation.
 #
 # The skdd variant extends baseline with a required_status_checks
-# rule for the canonical contexts shipped by both tools (clud-bug-review,
-# check-derived-docs, check-decisions, check-links) and strict_required_status_checks_policy: true
+# rule for the contexts logmind ships (check-derived-docs, check-decisions,
+# check-links) and strict_required_status_checks_policy: true
 # so branches must be up to date — load-bearing for logmind's per-PR
 # derived-file conflict-free property.
 #
@@ -93,7 +93,7 @@
 # list at apply time. Lets a single apply.sh call match a project's actual CI
 # without forking the variant JSON. Requires the chosen variant to ship a
 # required_status_checks rule — works with skdd; errors out cleanly
-# on baseline/public-guard (which deliberately don't ship that rule).
+# on baseline/clud-bug/public-guard (which don't ship that rule).
 #
 # --with-dependabot=<ecosystem> writes the matching templates/dependabot/<eco>.yml
 # template to the target repo's .github/dependabot.yml in the same apply.sh call.
@@ -262,8 +262,7 @@ fi
 
 # Patch bypass_actors if --bypass-admin: Repository admin role (id=5) gets
 # bypass_mode=always. Lets repo admins merge PRs that legitimately can't
-# satisfy every required check (e.g. clud-bug self-mod PRs where the
-# clud-bug-review action 401s by design on its own workflow edits) without
+# satisfy every required check (e.g. a change to a gate's own workflow) without
 # disabling the ruleset globally.
 if [[ "$BYPASS_ADMIN" == "true" ]]; then
   info "Patching bypass_actors: Repository admin (RepositoryRole id=5, bypass_mode=always)"
@@ -295,11 +294,11 @@ fi
 # Patch required_status_checks with each --extra-check value. Lets a single
 # apply.sh call add project-specific contexts (e.g. pytest matrix slots) without
 # forking the variant JSON. The variant must already ship a required_status_checks
-# rule (skdd and clud-bug do); other variants deliberately omit
+# rule (skdd does); other variants omit
 # that rule because GitHub's API rejects an empty checks list.
 if [[ ${#EXTRA_CHECKS[@]} -gt 0 ]]; then
   echo "$RULESET_JSON" | jq -e '.rules | any(.type == "required_status_checks")' >/dev/null \
-    || die "--extra-check requires a variant that ships required_status_checks (use skdd or clud-bug, or skip --extra-check and add the rule manually in the UI)"
+    || die "--extra-check requires a variant that ships required_status_checks (use skdd, or skip --extra-check and add the rule manually in the UI)"
   for ctx in "${EXTRA_CHECKS[@]}"; do
     info "Adding required status check context: $ctx"
     RULESET_JSON="$(echo "$RULESET_JSON" | CTX="$ctx" jq '
@@ -553,7 +552,7 @@ EOF
 
 case "$VARIANT" in
 skdd)
-  # skdd ships required_status_checks with the four canonical contexts, so the
+  # skdd ships required_status_checks with the three toolchain contexts, so the
   # manual "add a status-checks rule" step is skipped.
   #
   # No --no-bypass-admin caveat here: if this run reached step 4 at all, the
@@ -565,24 +564,12 @@ skdd)
   # bypass is absent.
   cat >&2 <<EOF
   1. (Optional) Drop in templates/CODEOWNERS and templates/pull_request_template.md.
-  2. Confirm BOTH clud-bug AND logmind are installed on this repo. The ruleset's
-     required_status_checks rule pins four contexts (clud-bug-review,
-     check-derived-docs, check-decisions, check-links) that come from those
-     tools' workflows. If either tool is missing, those checks will never
-     report on PRs and every PR will block forever (strict_required_status_checks_policy
-     is on). Install with:
-       npx clud-bug init
+  2. Confirm logmind is installed on this repo. The ruleset's
+     required_status_checks rule pins three contexts (check-derived-docs,
+     check-decisions, check-links) that come from its workflows. If it is
+     missing, those checks will never report on PRs and every PR will block
+     forever (strict_required_status_checks_policy is on). Install with:
        logmind init --all-agents --install-hook
-EOF
-  ;;
-clud-bug)
-  # clud-bug ships required_status_checks with just the clud-bug-review context.
-  cat >&2 <<EOF
-  1. (Optional) Drop in templates/CODEOWNERS and templates/pull_request_template.md.
-  2. Confirm clud-bug is installed on this repo. The ruleset's required_status_checks
-     rule pins the clud-bug-review context; if clud-bug is not installed the check
-     never reports and every PR blocks forever (strict policy is on). Install with:
-       npx clud-bug init
 EOF
   ;;
 public-guard)
@@ -592,9 +579,7 @@ public-guard)
      and required_approving_review_count=1 — the "an outsider's PR needs a HUMAN
      maintainer approval" gate — which only bites once CODEOWNERS exists.
   2. (Optional) Drop in templates/pull_request_template.md.
-  3. A bot/App check (e.g. clud-bug-review) is ADVISORY here and does NOT satisfy the
-     human approval. To ALSO require the clud-bug check, layer it at the org level or
-     add a required_status_checks rule in the UI.
+  3. A bot/App check is ADVISORY here and does NOT satisfy the human approval.
 EOF
   ;;
 *)

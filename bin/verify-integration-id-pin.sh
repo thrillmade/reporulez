@@ -2,11 +2,14 @@
 # Z6 forged-name-check verification harness.
 #
 # Proves (or disproves) the un-forgeability claim behind the integration_id
-# pin added to the `clud-bug-review` entry in rulesets/clud-bug.json and
-# rulesets/skdd.json: that a required_status_checks entry pinned with
+# pin on a `clud-bug-review` entry: that a required_status_checks entry pinned with
 # "integration_id": 3944857 (the clud-bug[bot] GitHub App's own ID) can only
 # be satisfied by a check/status posted by that App -- NOT by a context-name
 # match from any other token (PAT, default GITHUB_TOKEN, another App).
+#
+# NOTE: no preset requires `clud-bug-review` any more, because the hosted App
+# was turned off on 2026-12-25. The GENUINE phase cannot run without that App,
+# and the scratch ruleset has to carry the entry by hand.
 #
 # STATUS: NOT RUN as part of the PR that ships this script. Running it for
 # real requires APPLYING a ruleset to a repository, which the Z6 build
@@ -38,7 +41,7 @@
 #                other unmet rules).
 #
 # This script never creates, PATCHes, or PUTs a ruleset itself -- applying
-# rulesets/clud-bug.json (or skdd.json) to the scratch repo is a separate,
+# a ruleset with the pinned entry to the scratch repo is a separate,
 # explicit, one-time manual step. See `plan` output for the exact command.
 #
 # Usage:
@@ -76,7 +79,7 @@ die() { echo "error: $*" >&2; exit 1; }
 info() { echo "==> $*" >&2; }
 
 usage() {
-  sed -n '2,58p' "$0" | sed 's/^# //; s/^#//'
+  sed -n '2,62p' "$0" | sed 's/^# //; s/^#//'
 }
 
 CLUD_BUG_INTEGRATION_ID=3944857
@@ -102,10 +105,12 @@ This repo must be a disposable SCRATCH repo. Do not point this at anything
 that matters -- phase 1 below intentionally posts a fake passing check.
 
 0) One-time setup on the scratch repo:
-   - Apply the integration_id-pinned ruleset (manual, one-time -- this
-     script does not do it for you):
+   - Apply a ruleset with the integration_id-pinned entry (manual, one-time --
+     this script does not do it for you). No preset carries the entry: add
+     {"context": "clud-bug-review", "integration_id": $CLUD_BUG_INTEGRATION_ID}
+     to a required_status_checks rule in a copy of rulesets/skdd.json first:
        gh api --method POST repos/$REPO/rulesets \\
-         --input rulesets/clud-bug.json
+         --input <your-copy>.json
    - Open a PR on $REPO so there is a commit/PR to test against.
    - Note the PR's head SHA: gh pr view <n> --repo $REPO --json headRefOid -q .headRefOid
 
