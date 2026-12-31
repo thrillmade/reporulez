@@ -35,10 +35,9 @@ presets (`rulesets/org-*.json`) with the live org rulesets, and applies one
 only with `--apply`.
 See `README.md` for the full design.
 
-This repo itself uses the `baseline` variant (the direct rename target of the
-old `external` variant this line used to name — see #63): clud-bug checks that
-another agent reviewed the work before it lands, logmind writes the decision
-log, and CI gates every PR on `ci`.
+This repo has no ruleset of its own: the organization's rulesets cover it. clud-bug
+checks that another agent reviewed the work before it lands, logmind writes the
+decision log, and CI gates every PR on `ci`.
 
 ## Development Commands
 
@@ -115,7 +114,7 @@ After cloning, contributors should:
    brew install thrillmade/tap/logmind   # macOS + Linux; or: curl -fsSL https://logmind.dev/install.sh | bash
    ```
 
-2. **Install clud-bug**, which prints the review briefs and lands the work:
-   ```bash
-   npm install -g clud-bug
-   ```
+2. **Set up clud-bug**, which prints the review briefs and lands the work. It needs Node 22.12
+   or later, 2 hooks in your own Claude settings, and a `reviewer` agent. Without the hooks, no
+   review is saved and nothing can land. [Its README](https://github.com/thrillmade/clud-bug#a-first-run)
+   has the steps.
