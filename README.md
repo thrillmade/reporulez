@@ -74,12 +74,12 @@ Requires the [`gh`](https://cli.github.com) CLI authenticated against the target
 |---|---|---|---|
 | `baseline` (default) | none — structural floor only | no | Any repo, public or private — the secure minimum (PR required, no force-push/deletion, linear, squash-only, threads must resolve). Layer checks/approval as needed. *(`external` is a deprecated alias for `baseline`.)* |
 | `clud-bug` | none — currently the same rules as `baseline` | no | Kept so existing commands still work. |
-| `skdd` | `check-derived-docs`, `check-decisions`, `check-links` — **strict** | no | The **[SkDD](https://github.com/thrillmade/protocol)-toolchain ruleset** (protocol SPEC §7) — thrillmade-toolchain repos ([**clud-bug**](https://github.com/thrillmade/clud-bug) / [**logmind**](https://logmind.dev) / protocol). logmind must be installed. *(Renamed from `clud-bug-logmind`, still a deprecated alias.)* |
+| `skdd` | `check-derived-docs`, `check-decisions`, `check-links` — **strict** | no | The **[SkDD](https://github.com/thrillmade/protocol)-toolchain ruleset** (protocol SPEC §7) — thrillmade-toolchain repos ([**logmind**](https://logmind.dev) / protocol). Only for a repository that runs all 3 of logmind's workflows. clud-bug and this repository no longer do, so applying it there would block every merge. *(Renamed from `clud-bug-logmind`, still a deprecated alias.)* |
 | `public-guard` | none (advisory checks don't count) | **yes — code-owner, 1 approval** | **Public** repos with outside contributors: an outsider's fork PR needs a **human** maintainer/code-owner approval. A bot review check is advisory and never substitutes. Requires a CODEOWNERS file. |
 
 > The old `copilot` variant (GitHub's built-in reviewer) has been removed. An `agentic` variant — a scoped bot bypass for bot-merged internal PRs — is planned.
 
-> 💡 Pairs nicely with [**clud-bug**](https://github.com/thrillmade/clud-bug): a one-command (`npx clud-bug init`) install of a Claude PR-review GitHub Action that auto-discovers project-aware review skills from [skills.sh](https://skills.sh) and resolves its own review threads when issues are fixed — which is exactly what the `required_review_thread_resolution` gate in this ruleset is designed to lean on. This repo itself uses clud-bug; see PR #2 / #3 for live review examples.
+> Pairs with [**clud-bug**](https://github.com/thrillmade/clud-bug), a command that checks another agent reviewed the work before it lands. It adds no GitHub check, so no variant needs one for it.
 
 All variants share the structural rules: PR required, force push and deletion blocked,
 linear history, squash-only merges, dismiss stale reviews, all threads must resolve.
@@ -157,17 +157,11 @@ ruleset, and so does pointing `bin/validate-ruleset.sh` straight at any of
   you plan to supply a different qualifying bypass yourself (e.g. an
   `OrganizationAdmin` entry) before applying.
 
-**Why it matters for clud-bug specifically:** `clud-bug`'s reviewer action
-(`anthropics/claude-code-action`) deliberately refuses (HTTP 401) to review pull
-requests that modify its own workflow files under `.github/workflows/clud-bug-*.yml`.
-This is a self-mod guard — without it, a malicious PR could rewrite the reviewer
-to rubber-stamp itself. The cost is that *legitimate* self-mod PRs (e.g. routine
-`npx clud-bug upgrade` version bumps) also fail the `clud-bug-review`
-check and, where a ruleset requires it, deadlock against `required_status_checks`. No
-variant here requires it; the case is an example of SPEC 6.6's general point, not a
-special case of it.
+**Why it matters:** a required check can be unable to pass on the change that would fix it. A workflow
+that refuses to run on a pull request that edits it is one example: that pull request waits for a check
+that never passes. It's the general point of protocol SPEC 6.6.
 
-Three ways out of a deadlocked self-mod PR:
+Three ways out for a pull request stuck like that:
 1. **The admin bypass (on by default on every variant):** a repo admin can merge
    the stuck PR via "Bypass branch protections" without touching the ruleset.
 2. **Hand-PATCH `bypass_actors` mid-merge** via `gh api --method PUT repos/$REPO/rulesets/$ID`
