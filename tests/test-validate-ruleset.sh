@@ -222,7 +222,8 @@ fi
 # have deleted the branch." That claim is false -- deleting a branch
 # requires only write access, not admin, so an admin-only bypass still
 # restricts every Write-/Maintain-role holder who isn't also admin-level.
-# Since admin-bypass-required makes every ruleset carry an admin bypass,
+# Since admin-bypass-required makes every ruleset that does more than block
+# deletion carry an admin bypass,
 # every conformant ruleset with a deletion rule necessarily has
 # exactly the shape this check flags -- hard-failing on it blocked every
 # conformant ruleset it was pointed at. The check is now WARNING severity

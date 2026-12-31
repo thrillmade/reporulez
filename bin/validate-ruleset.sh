@@ -129,8 +129,9 @@
 #     that repo's bypass entries.
 #
 #     WHY THIS IS STILL WORTH FLAGGING, JUST NOT AS AN ERROR:
-#     admin-bypass-required above is unconditional — so every conformant
-#     ruleset that also restricts deletion necessarily carries an
+#     admin-bypass-required above covers every ruleset that does more than
+#     block deletion — so a conformant one that also restricts deletion
+#     necessarily carries an
 #     admin-level entry on its bypass list. Flagging that shape as ERROR
 #     made this a hard pre-apply gate that fired on every conformant
 #     ruleset it was pointed at — a gate that fires on every valid input is
@@ -302,13 +303,14 @@ def role_bypass_present(want_type; want_id):
   # for why the check's original "protects nobody" claim was false, and the
   # stated assumption -- not a citation -- for why RepositoryRole admin
   # (id=5) alone is not flagged even as a warning). Advisory, not an error:
-  # admin-bypass-required makes every ruleset carry an admin bypass, so
-  # every conformant ruleset with a deletion rule has exactly this shape.
+  # admin-bypass-required makes every ruleset that does more than block
+  # deletion carry an admin bypass, so a conformant one with a deletion rule
+  # has exactly this shape.
   ( if ((.rules // []) | any(.type == "deletion"))
        and role_bypass_present("OrganizationAdmin"; null)
     then
       { rule: "bypass-defeats-deletion-restriction", severity: "warning",
-        message: "a \"deletion\" rule is present and bypass_actors grants an always-bypass to OrganizationAdmin -- this is advisory, not a defect. Deleting a branch requires only write access, not admin (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-branches-in-your-repository/deleting-and-restoring-branches-in-a-pull-request), so this bypass does not, on its own, let every non-admin contributor with write or maintain access delete the branch this rule restricts -- they remain restricted, whether or not OrganizationAdmin is also on the list. What IS worth reconsidering: OrganizationAdmin grants every organization owner an unconditional bypass, a population nobody administers per-repository, unlike RepositoryRole \"admin\" (id=5), which is scoped to whoever holds this specific repo's own Admin role. Every ruleset has to carry an admin bypass so a gate cannot block the fix to its own workflow -- but restoring an accidentally deleted branch is not editing a gate's workflow, so that rationale does not obviously require extending the bypass's reach to every org owner specifically for a deletion rule. Consider RepositoryRole \"admin\" (id=5) alone if repo-scoped is what you want; this check does not require the change." }
+        message: "a \"deletion\" rule is present and bypass_actors grants an always-bypass to OrganizationAdmin -- this is advisory, not a defect. Deleting a branch requires only write access, not admin (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-branches-in-your-repository/deleting-and-restoring-branches-in-a-pull-request), so this bypass does not, on its own, let every non-admin contributor with write or maintain access delete the branch this rule restricts -- they remain restricted, whether or not OrganizationAdmin is also on the list. What IS worth reconsidering: OrganizationAdmin grants every organization owner an unconditional bypass, a population nobody administers per-repository, unlike RepositoryRole \"admin\" (id=5), which is scoped to whoever holds this specific repo's own Admin role. A ruleset that does more than block deletion has to carry an admin bypass so a gate cannot block the fix to its own workflow -- but restoring an accidentally deleted branch is not editing a gate's workflow, so that rationale does not obviously require extending the bypass's reach to every org owner specifically for a deletion rule. Consider RepositoryRole \"admin\" (id=5) alone if repo-scoped is what you want; this check does not require the change." }
     else empty
     end
   )

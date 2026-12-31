@@ -59,9 +59,10 @@
 #
 # Defaults: baseline variant, no human review required (AI auto-mode). Every
 # repo-level variant (baseline/clud-bug/public-guard) SHIPS the Repository
-# admin bypass in its rulesets/*.json. The bypass is unconditional: a ruleset
-# has to carry one for repository administrators, because a change to a gate's
-# own workflow can't pass the gate it changes, and an incident fix can't wait.
+# admin bypass in its rulesets/*.json. A ruleset has to carry one for
+# repository administrators, unless all it does is block deletion, because a
+# change to a gate's own workflow can't pass the gate it changes, and an
+# incident fix can't wait.
 # bin/validate-ruleset.sh enforces it on every apply regardless of variant.
 # --bypass-admin is therefore an idempotent no-op against the shipped
 # default (kept for forked/hand-edited rulesets that don't carry it yet);

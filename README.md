@@ -94,10 +94,13 @@ rule with your contexts manually after install, or pass `--extra-check`.
 > check comes back by name only, without any App pin it had.
 > `bin/validate-ruleset.sh` still rejects an unpinned `clud-bug-review` entry.
 
-> **Still on the old `skdd` ruleset?** Once logmind 2.0 is installed, and before you merge the pull
-> request that removes its 3 workflows, run `apply.sh owner/repo baseline --apply --allow-weakening`,
-> adding `--extra-check` for each other required check you want to keep. Run it without `--apply`
-> first, because `baseline` replaces the whole ruleset.
+> **Still on the old `skdd` ruleset?** Put `baseline` over it once logmind 2.0 is installed, and before
+> you merge the pull request that removes logmind's workflows. `baseline` replaces the whole ruleset,
+> so first run `apply.sh owner/repo baseline` and read its `weakens:` lines. They should name only
+> `check-derived-docs`, `check-decisions`, and `check-links`. To keep anything else they name, add
+> `--human-review` for a required approval, and `--extra-check` for each check. A rule you added by hand
+> has no flag: add it again afterward in GitHub's settings. Then run it with
+> `--apply --allow-weakening`.
 
 `require_last_push_approval` defaults to `false`. It would deadlock merges in 0-approval
 mode (`require_last_push_approval: true` + `required_approving_review_count: 0` means
@@ -126,9 +129,9 @@ Pass `--human-review` only if you want to layer a human approver on top.
 (`actor_type: RepositoryRole`, `actor_id: 5`, `bypass_mode: always`).
 
 **Every variant ships this bypass by default now** — `baseline`, `clud-bug`, and
-`public-guard` alike. The rule is unconditional: a ruleset has to carry a bypass
-for repository administrators, because a change to a gate's own workflow can't
-pass the gate it changes, and an incident fix can't wait. Without it, there is no
+`public-guard` alike. A ruleset has to carry a bypass for repository
+administrators, unless all it does is block deletion, because a change to a
+gate's own workflow can't pass the gate it changes, and an incident fix can't wait. Without it, there is no
 other legal path past a gate that is blocking its own fix. `rulesets/*.json`
 bake the bypass in directly (not just at apply time), so a bare `apply.sh
 owner/repo --apply` with no other flags — the Quickstart default — ships a conformant
