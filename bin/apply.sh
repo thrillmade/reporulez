@@ -2,7 +2,7 @@
 # Compare (by default) or apply (with --apply) the reporulez default ruleset,
 # repo settings and (optionally) dependabot config on a target repository.
 #
-# Usage: apply.sh <owner/repo> [baseline|clud-bug|skdd|public-guard] \
+# Usage: apply.sh <owner/repo> [baseline|clud-bug|public-guard] \
 #                              [--apply] [--allow-weakening] [--allow-bypass-removal] \
 #                              [--human-review] \
 #                              [--bypass-admin | --no-bypass-admin] \
@@ -58,32 +58,26 @@
 # and its write is not detected.
 #
 # Defaults: baseline variant, no human review required (AI auto-mode). Every
-# repo-level variant (baseline/clud-bug/public-guard/skdd) now SHIPS the
-# Repository admin bypass in its rulesets/*.json — protocol SPEC section 6.6
-# makes that bypass unconditional ("a change to a gate's own workflow cannot
-# pass the gate it changes, and an incident fix cannot wait for one"), and
+# repo-level variant (baseline/clud-bug/public-guard) SHIPS the Repository
+# admin bypass in its rulesets/*.json. The bypass is unconditional: a ruleset
+# has to carry one for repository administrators, because a change to a gate's
+# own workflow can't pass the gate it changes, and an incident fix can't wait.
 # bin/validate-ruleset.sh enforces it on every apply regardless of variant.
 # --bypass-admin is therefore an idempotent no-op against the shipped
 # default (kept for forked/hand-edited rulesets that don't carry it yet);
 # --no-bypass-admin actively strips it — see the flag's own comment below
 # for what that does to the pre-apply validation.
 #
-# The skdd variant extends baseline with a required_status_checks
-# rule for the contexts logmind ships (check-derived-docs, check-decisions,
-# check-links) and strict_required_status_checks_policy: true
-# so branches must be up to date — load-bearing for logmind's per-PR
-# derived-file conflict-free property.
+# The skdd preset (once also clud-bug-logmind) is gone: logmind 2.0 has none
+# of the 3 checks it required. Both names are refused.
 #
 # --bypass-admin pre-populates bypass_actors with "Repository admin" (RepositoryRole
 # id=5, bypass_mode=always) — idempotent, since every shipped variant's JSON
-# already carries this entry (SPEC section 6.6 makes it unconditional, not
-# just an skdd self-mod convenience: a gate that blocks its own repair is
-# the exact failure the bypass exists to prevent, on every variant, not only
-# the one with a self-mod ceremony). --no-bypass-admin strips it explicitly.
+# already carries this entry. --no-bypass-admin strips it explicitly.
 # Doing so on any of these variants leaves bypass_actors with no qualifying
 # admin bypass at all, so the pre-apply validate-ruleset.sh call below will
 # refuse the apply outright (admin-bypass-required, unconditionally) — that
-# is SPEC section 6.6 doing its job, not a bug here. Pass --no-bypass-admin
+# is the rule doing its job, not a bug here. Pass --no-bypass-admin
 # only if you intend to add a different qualifying bypass yourself before
 # applying (e.g. hand-editing the ruleset afterward is not this script's
 # job).
@@ -169,9 +163,9 @@ ALLOW_BYPASS_REMOVAL="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    baseline|clud-bug|skdd|public-guard) VARIANT="$1"; shift ;;
+    baseline|clud-bug|public-guard) VARIANT="$1"; shift ;;
     external) VARIANT="baseline"; shift ;;  # deprecated alias → baseline (renamed: the structural secure floor)
-    clud-bug-logmind) VARIANT="skdd"; shift ;;  # deprecated alias → skdd (renamed: the canonical SkDD-toolchain bundle)
+    skdd|clud-bug-logmind) refuse "the skdd preset (also called clud-bug-logmind) is gone: logmind 2.0 has none of the 3 checks it required. Use baseline." ;;
     --apply) APPLY="true"; shift ;;
     --allow-weakening) ALLOW_WEAKENING="true"; shift ;;
     --allow-bypass-removal) ALLOW_BYPASS_REMOVAL="true"; shift ;;
@@ -201,8 +195,8 @@ if [[ -n "$WITH_DEPENDABOT" ]]; then
 fi
 
 # No per-variant default switch anymore: every repo-level variant's JSON
-# already ships the Repository admin bypass (SPEC section 6.6 makes it
-# unconditional, not skdd-specific). BYPASS_ADMIN empty means "leave
+# already ships the Repository admin bypass, which is unconditional.
+# BYPASS_ADMIN empty means "leave
 # bypass_actors exactly as the variant shipped it" — neither flag block
 # below runs, and the shipped default (present) stands.
 
@@ -556,27 +550,6 @@ Next steps you should do manually:
 EOF
 
 case "$VARIANT" in
-skdd)
-  # skdd ships required_status_checks with the three toolchain contexts, so the
-  # manual "add a status-checks rule" step is skipped.
-  #
-  # No --no-bypass-admin caveat here: if this run reached step 4 at all, the
-  # applied ruleset passed validate-ruleset.sh's admin-bypass-required check
-  # (SPEC section 6.6, unconditional), so it carries a qualifying admin
-  # bypass. A --no-bypass-admin run that stripped the only qualifying entry
-  # would have been refused before step 1 ever ran (see --no-bypass-admin's
-  # own usage comment above) — there is no reachable state here where the
-  # bypass is absent.
-  cat >&2 <<EOF
-  1. (Optional) Drop in templates/CODEOWNERS and templates/pull_request_template.md.
-  2. Confirm logmind is installed on this repo. The ruleset's
-     required_status_checks rule pins three contexts (check-derived-docs,
-     check-decisions, check-links) that come from its workflows. If it is
-     missing, those checks will never report on PRs and every PR will block
-     forever (strict_required_status_checks_policy is on). Install with:
-       logmind init --all-agents --install-hook
-EOF
-  ;;
 public-guard)
   cat >&2 <<EOF
   1. REQUIRED: add a CODEOWNERS file (templates/CODEOWNERS) listing the human

@@ -66,7 +66,7 @@ assert_case "repo admin bypass without OrganizationAdmin, no deletion rule, is n
 
 # Every SHIPPED ruleset must itself pass the validator (reporulez PR #69,
 # panel finding 1). Before this loop, only org-baseline.json had an explicit
-# case here -- baseline.json / clud-bug.json / public-guard.json / skdd.json
+# case here -- baseline.json / clud-bug.json / public-guard.json
 # were never exercised. That gap is exactly how admin-bypass-required shipped
 # in the same PR as three rulesets that fail it outright: apply.sh's own
 # flagless Quickstart default (baseline) POSTs rulesets/baseline.json's
@@ -118,7 +118,7 @@ assert_case "stdin mode ('-') works" 0 \
   "is valid" \
   bash -c "cat '$FIXTURES/valid-full.json' | '$VALIDATOR' -"
 
-# --- integration-id-pin (SPEC section 6.3) ------------------------------
+# --- integration-id-pin -------------------------------------------------
 
 assert_case "missing integration_id on clud-bug-review is flagged" 1 \
   "[integration-id-pin]" \
@@ -128,16 +128,16 @@ assert_case "wrong integration_id on clud-bug-review is flagged" 1 \
   "expected 3944857" \
   "$VALIDATOR" "$FIXTURES/wrong-integration-id.json"
 
-assert_case "real skdd.json does not trip integration-id-pin" 0 \
+assert_case "unpinned plain Actions checks do not trip integration-id-pin" 0 \
   "is valid" \
-  "$VALIDATOR" "$REPO_ROOT/rulesets/skdd.json"
-# skdd.json ships a baked-in Repository admin bypass (the
-# admin-bypass-required fix below), so it's fully valid standalone -- not just "doesn't trip integration-id-pin
-# while still failing something else". The cases above (missing/wrong pin)
-# asserts the check fires when it should; this asserts the real shipped file
-# doesn't false-positive on it.
+  "$VALIDATOR" "$FIXTURES/preset-with-checks.json"
+# preset-with-checks.json carries the Repository admin bypass, so it is fully
+# valid standalone -- not just "doesn't trip integration-id-pin while still
+# failing something else". The cases above (missing/wrong pin) assert the
+# check fires when it should; this asserts no false positive on a preset that
+# requires checks with no App id.
 
-# --- admin-bypass-required (SPEC section 6.6) ---------------------------
+# --- admin-bypass-required ----------------------------------------------
 
 assert_case "empty bypass_actors is flagged" 1 \
   "[admin-bypass-required]" \
@@ -222,8 +222,8 @@ fi
 # have deleted the branch." That claim is false -- deleting a branch
 # requires only write access, not admin, so an admin-only bypass still
 # restricts every Write-/Maintain-role holder who isn't also admin-level.
-# Since SPEC section 6.6 requires every ruleset to carry an admin bypass,
-# every SPEC-6.6-conformant ruleset with a deletion rule necessarily has
+# Since admin-bypass-required makes every ruleset carry an admin bypass,
+# every conformant ruleset with a deletion rule necessarily has
 # exactly the shape this check flags -- hard-failing on it blocked every
 # conformant ruleset it was pointed at. The check is now WARNING severity
 # (exit 0, printed, does not block apply), and its message no longer claims

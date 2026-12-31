@@ -7,11 +7,9 @@
 # branch protection on every repository at once, silently. This script is
 # the check that runs first.
 #
-# Standalone by design (SPEC section 6.1: "Canonical MUST itself satisfy
-# every rule this document places on a ruleset ... A validator is how that
-# stops being a claim"). Point it at ANY ruleset JSON — one of reporulez's
+# Standalone by design: point it at ANY ruleset JSON — one of reporulez's
 # own variants, a live-fetched ruleset from `gh api repos/<repo>/rulesets/<id>`,
-# or protocol's own `rulesets/canonical-v1.json` — it has no
+# or one from somewhere else — it has no
 # reporulez-specific assumptions baked in beyond the checks below.
 #
 # bin/apply.sh and bin/apply-org.sh call this on the FINAL ruleset JSON
@@ -51,13 +49,13 @@
 #   Two severities. ERROR (prefixed "✗") makes the ruleset invalid — exit
 #   1, and apply.sh/apply-org.sh refuse to apply. WARNING (prefixed "⚠") is
 #   printed but never fails validation — exit 0, apply proceeds. A check is
-#   ERROR when what it flags is a genuine SPEC violation or a forgeable
+#   ERROR when what it flags breaks one of reporulez's rules or is a forgeable
 #   security gap. It is WARNING when what it flags is a design choice worth
-#   surfacing even though the ruleset already conforms to every SPEC
+#   surfacing even though the ruleset already conforms to every
 #   requirement this script checks — see bypass-defeats-deletion-restriction
 #   below for why that is the one check at this level today.
 #
-#   integration-id-pin (SPEC section 6.3., ERROR) A required check is a bare
+#   integration-id-pin (ERROR) A required check is a bare
 #     name; any identity that can post a check of that name satisfies it,
 #     and GitHub resolves a required check by the LATEST report for that
 #     context — so an unpinned check is forgeable by a PAT, a workflow's
@@ -69,16 +67,16 @@
 #     covers any ruleset, live or hand-edited, that does (see
 #     docs/decisions-branches/feat-z6-integration-id-pin.md and
 #     bin/verify-integration-id-pin.sh for the forged-vs-genuine proof).
-#     `check-derived-docs` / `check-decisions` / `check-links` are plain
-#     Actions-workflow checks with no dedicated App id to pin — that was a
-#     deliberate call (same decision doc), not an oversight, so this script
-#     does not flag their absence of integration_id.
+#     A plain Actions-workflow check has no dedicated App id to pin — that
+#     was a deliberate call (same decision doc), not an oversight, so this
+#     script does not flag its absence of integration_id.
 #
-#   admin-bypass-required (SPEC section 6.6., ERROR) "The ruleset MUST carry
-#     a bypass held by repository administrators ... an incident fix cannot
-#     wait for one." A ruleset with an empty bypass_actors blocks its own
-#     repair. Checked for every ruleset this script is pointed at, with the
-#     one exception below. The admin entry (RepositoryRole id=5 or OrganizationAdmin)
+#   admin-bypass-required (ERROR) A ruleset has to carry a bypass for
+#     repository administrators, because a change to a gate's own workflow
+#     can't pass the gate it changes, and an incident fix can't wait. A
+#     ruleset with an empty bypass_actors blocks its own repair. Checked for
+#     every ruleset this script is pointed at, with the one exception below.
+#     The admin entry (RepositoryRole id=5 or OrganizationAdmin)
 #     must be in bypass_mode `always` OR `pull_request`: `pull_request` still
 #     lets an admin get past the rule through a pull request, so it is not a
 #     lock-out, and the org's live `org-staging` ruleset uses it. `exempt`, or
@@ -93,8 +91,7 @@
 #     `no-delete-dev-main` is this shape. Any other rule type alongside it
 #     -- `non_fast_forward` included -- and the check applies as before.
 #
-#   bypass-defeats-deletion-restriction (WARNING; not a SPEC-2 citation —
-#     this repo's own rule) written after a live incident on 2026-08-14: an
+#   bypass-defeats-deletion-restriction (WARNING) written after a live incident on 2026-08-14: an
 #     org ruleset on thrillmade/agent-skills was Active, targeted `dev`, and
 #     had "Restrict deletions" checked — and `dev` was deleted anyway. The
 #     live ruleset (read via `gh api repos/thrillmade/agent-skills
@@ -126,15 +123,14 @@
 #     id=5, and/or `OrganizationAdmin`) still restricts every real Write-
 #     or Maintain-role holder who is not ALSO admin-level — it protects
 #     someone, and "protects nobody" was wrong. Independently confirmed on
-#     `thrillmade/protocol`: a live collaborator with `role_name=write`,
+#     a live repository: a collaborator with `role_name=write`,
 #     `admin=false`, org membership `role=member` (not owner) is restricted
 #     by a `deletion` rule whose bypass is admin-only, matched by none of
 #     that repo's bypass entries.
 #
-#     WHY THIS IS STILL WORTH FLAGGING, JUST NOT AS AN ERROR: protocol SPEC
-#     section 6.6 requires "The ruleset MUST carry a bypass held by
-#     repository administrators," unconditionally — so every SPEC-6.6-
-#     conformant ruleset that also restricts deletion necessarily carries an
+#     WHY THIS IS STILL WORTH FLAGGING, JUST NOT AS AN ERROR:
+#     admin-bypass-required above is unconditional — so every conformant
+#     ruleset that also restricts deletion necessarily carries an
 #     admin-level entry on its bypass list. Flagging that shape as ERROR
 #     made this a hard pre-apply gate that fired on every conformant
 #     ruleset it was pointed at — a gate that fires on every valid input is
@@ -145,9 +141,9 @@
 #     (https://docs.github.com/en/organizations/managing-user-access-to-your-organizations-repositories/managing-repository-roles/repository-roles-for-an-organization)
 #     — a population nobody administers per-repository, unlike
 #     `RepositoryRole` `admin` (id=5), which is scoped to whoever holds
-#     THIS repo's own Admin role. SPEC 6.6's own rationale for requiring the
-#     bypass — "a change to a gate's own workflow cannot pass the gate it
-#     changes, and an incident fix cannot wait for one" — is about a gate
+#     THIS repo's own Admin role. The reason for requiring the
+#     bypass — a change to a gate's own workflow can't pass the gate it
+#     changes, and an incident fix can't wait — is about a gate
 #     blocking the fix to itself. Restoring an accidentally deleted branch
 #     is not editing a gate's workflow, so that rationale does not obviously
 #     require extending the bypass's reach to every org owner specifically
@@ -191,18 +187,9 @@
 #     matching the incident; it does not generalize to `non_fast_forward`
 #     or `update` without a second incident to ground that extension.
 #
-#   SPEC section 6.6's second clause — "the regenerating identity MUST
-#     have one of its own [a bypass], distinct from every person's and
-#     every other tool's" — is NOT checked here. It requires knowing, per
-#     repository, whether a derived-document regenerator (e.g. logmind)
-#     runs there at all; a ruleset's bypass_actors alone cannot say which
-#     entry (if any) is that identity versus an ordinary admin. Flagging
-#     this as a real gap rather than silently skipping it: see the PR/issue
-#     this script shipped with for where that's tracked.
-#
 # What it deliberately does NOT check: filename/version agreement
-# (reporulez issue #68's items 1-2 — ruled void, SPEC-2 section 7.1 gives
-# canonical no version scheme of its own) and anything about WHICH repos a
+# (reporulez issue #68's items 1-2 — ruled void, a ruleset has no version
+# scheme of its own) and anything about WHICH repos a
 # ruleset's conditions target (that's a deploy-time decision, not a
 # field-validity one).
 
@@ -284,7 +271,7 @@ def role_bypass_present(want_type; want_id):
         (want_id == null or .actor_id == want_id));
 
 [
-  # integration-id-pin (SPEC section 6.3, ERROR): every clud-bug-review entry
+  # integration-id-pin (ERROR): every clud-bug-review entry
   # in every required_status_checks rule must pin the clud-bug[bot] App id.
   ( (.rules // [])[]
     | select(.type == "required_status_checks")
@@ -292,21 +279,21 @@ def role_bypass_present(want_type; want_id):
     | select(.context == "clud-bug-review")
     | if (.integration_id // null) == null then
         { rule: "integration-id-pin", severity: "error",
-          message: "required_status_checks entry \"clud-bug-review\" has no integration_id -- SPEC section 6.3 requires pinning a required check to its producer identity (the clud-bug[bot] App id, \($clud_bug_id)); an unpinned context can be satisfied by any token with statuses:write." }
+          message: "required_status_checks entry \"clud-bug-review\" has no integration_id -- pin a required check to the App that reports it (the clud-bug[bot] App id, \($clud_bug_id)); an unpinned context can be satisfied by any token with statuses:write." }
       elif .integration_id != $clud_bug_id then
         { rule: "integration-id-pin", severity: "error",
-          message: "required_status_checks entry \"clud-bug-review\" pins integration_id=\(.integration_id), expected \($clud_bug_id) (the clud-bug[bot] App id) -- SPEC section 6.3." }
+          message: "required_status_checks entry \"clud-bug-review\" pins integration_id=\(.integration_id), expected \($clud_bug_id) (the clud-bug[bot] App id)." }
       else empty
       end
   ),
 
-  # admin-bypass-required (SPEC section 6.6, ERROR): the ruleset must carry a
+  # admin-bypass-required (ERROR): the ruleset must carry a
   # bypass a repository administrator can actually use -- unless its only
   # rules are `deletion` rules, which gate no ordinary work (see header).
   ( if admin_bypass_present or deletion_only then empty
     else
       { rule: "admin-bypass-required", severity: "error",
-        message: "bypass_actors carries no repository-administrator bypass (RepositoryRole actor_id=5 \"admin\", or OrganizationAdmin, bypass_mode=\"always\" or \"pull_request\") -- SPEC section 6.6: the ruleset MUST carry a bypass held by repository administrators, because the first thing a broken gate blocks is the change that would fix it." }
+        message: "bypass_actors carries no repository-administrator bypass (RepositoryRole actor_id=5 \"admin\", or OrganizationAdmin, bypass_mode=\"always\" or \"pull_request\") -- a ruleset has to carry one, because the first thing a broken gate blocks is the change that would fix it." }
     end
   ),
 
@@ -315,13 +302,13 @@ def role_bypass_present(want_type; want_id):
   # for why the check's original "protects nobody" claim was false, and the
   # stated assumption -- not a citation -- for why RepositoryRole admin
   # (id=5) alone is not flagged even as a warning). Advisory, not an error:
-  # SPEC section 6.6 requires every ruleset to carry an admin bypass, so
+  # admin-bypass-required makes every ruleset carry an admin bypass, so
   # every conformant ruleset with a deletion rule has exactly this shape.
   ( if ((.rules // []) | any(.type == "deletion"))
        and role_bypass_present("OrganizationAdmin"; null)
     then
       { rule: "bypass-defeats-deletion-restriction", severity: "warning",
-        message: "a \"deletion\" rule is present and bypass_actors grants an always-bypass to OrganizationAdmin -- this is advisory, not a defect. Deleting a branch requires only write access, not admin (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-branches-in-your-repository/deleting-and-restoring-branches-in-a-pull-request), so this bypass does not, on its own, let every non-admin contributor with write or maintain access delete the branch this rule restricts -- they remain restricted, whether or not OrganizationAdmin is also on the list. What IS worth reconsidering: OrganizationAdmin grants every organization owner an unconditional bypass, a population nobody administers per-repository, unlike RepositoryRole \"admin\" (id=5), which is scoped to whoever holds this specific repo's own Admin role. Protocol SPEC section 6.6 requires every ruleset carry an admin bypass so a gate cannot block the fix to its own workflow -- but restoring an accidentally deleted branch is not editing a gate's workflow, so that rationale does not obviously require extending the bypass's reach to every org owner specifically for a deletion rule. Consider RepositoryRole \"admin\" (id=5) alone if repo-scoped is what you want; this check does not require the change." }
+        message: "a \"deletion\" rule is present and bypass_actors grants an always-bypass to OrganizationAdmin -- this is advisory, not a defect. Deleting a branch requires only write access, not admin (https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-branches-in-your-repository/deleting-and-restoring-branches-in-a-pull-request), so this bypass does not, on its own, let every non-admin contributor with write or maintain access delete the branch this rule restricts -- they remain restricted, whether or not OrganizationAdmin is also on the list. What IS worth reconsidering: OrganizationAdmin grants every organization owner an unconditional bypass, a population nobody administers per-repository, unlike RepositoryRole \"admin\" (id=5), which is scoped to whoever holds this specific repo's own Admin role. Every ruleset has to carry an admin bypass so a gate cannot block the fix to its own workflow -- but restoring an accidentally deleted branch is not editing a gate's workflow, so that rationale does not obviously require extending the bypass's reach to every org owner specifically for a deletion rule. Consider RepositoryRole \"admin\" (id=5) alone if repo-scoped is what you want; this check does not require the change." }
     else empty
     end
   )
