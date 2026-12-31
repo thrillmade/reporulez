@@ -26,10 +26,9 @@ Commit that file by name, with your own files. Without `--no-commit`, logmind co
 development. The installer (`bin/apply.sh`, a dry run unless `--apply`) tunes target-repo
 settings (auto-merge, squash-only, delete-on-merge) and writes a ruleset that requires
 PRs, blocks force pushes and default-branch deletions, enforces thread
-resolution, and layers on a review gate depending on variant. Four variants
+resolution, and layers on a review gate depending on variant. There are 3 variants
 — `baseline` (structural floor only), `clud-bug` (currently the same rules as
-`baseline`), `skdd` (adds the logmind check set), and `public-guard` (adds a
-required human code-owner approval)
+`baseline`), and `public-guard` (adds a required human code-owner approval)
 — plus a `--human-review` flag. `bin/apply-org.sh` compares the org-level
 presets (`rulesets/org-*.json`) with the live org rulesets, and applies one
 only with `--apply`.
@@ -53,7 +52,7 @@ bash -n bin/apply.sh
 # --apply writes only provable tightenings; --allow-weakening / --allow-bypass-removal
 # permit their own kind. Every read comes first, so a failed read writes nothing.
 # Never re-run it blind: the presets carry one bypass actor, live may carry more.
-./bin/apply.sh <owner/repo> [baseline|clud-bug|skdd|public-guard] [--apply] [--allow-weakening] [--allow-bypass-removal] [--human-review]
+./bin/apply.sh <owner/repo> [baseline|clud-bug|public-guard] [--apply] [--allow-weakening] [--allow-bypass-removal] [--human-review]
 
 # Compare an org-level preset with the live org. Dry run by default: writes nothing.
 # --apply writes only a change it can show tightens (or creates a missing ruleset);
@@ -63,7 +62,7 @@ bash -n bin/apply.sh
 ./bin/apply-org.sh <org> [org-baseline|org-default-protection|org-staging|org-ci-must-pass|org-no-delete-dev-main] [--apply] [--allow-weakening] [--allow-bypass-removal]
 
 # Validate a ruleset's required fields before it is ever applied
-./bin/validate-ruleset.sh rulesets/skdd.json
+./bin/validate-ruleset.sh rulesets/baseline.json
 
 # The validator's own regression guard — run it before you push
 bash tests/test-validate-ruleset.sh
@@ -116,5 +115,5 @@ After cloning, contributors should:
 
 2. **Set up clud-bug**, which prints the review briefs and lands the work. It needs Node 22.12
    or later, 2 hooks in your own Claude settings, and a `reviewer` agent. Without the hooks, no
-   review is saved and nothing can land. [Its README](https://github.com/thrillmade/clud-bug#a-first-run)
+   review is saved, so `clud-bug land` refuses, but nothing stops a plain merge. [Its README](https://github.com/thrillmade/clud-bug#a-first-run)
    has the steps.
