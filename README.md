@@ -15,14 +15,13 @@ the default branch), force pushes and default-branch deletions are blocked, line
 required, squash-only merges, stale reviews dismissed on push, and
 **any** review thread that gets created must be resolved before merge.
 
-**What it does *not* enforce until you pick a variant:** that a review actually happens,
-and that CI checks pass. The `baseline` variant is the structural floor only. The
-`clud-bug` variant adds the `clud-bug-review` required status check. The `skdd` variant
-adds the full thrillmade-toolchain check set (clud-bug + logmind). The `public-guard`
+**What it does *not* enforce:** that a review actually happens (no variant requires a
+review check), and, until you add checks, that CI passes. The `baseline` variant is the structural floor only. The
+`clud-bug` variant currently adds nothing to `baseline` (see [Variants](#variants)). The `public-guard`
 variant adds a required **human** code-owner approval for repos with outside contributors.
 With `baseline` alone, the structural rules above are the only merge gates, and an empty
-PR can be self-merged — layer a variant (or add a `required_status_checks` rule in the UI)
-to gate on an actual review.
+PR can be self-merged — pass `--extra-check` (or add a `required_status_checks` rule in the UI)
+to gate on your own checks, or use `public-guard` / `--human-review` for a human approval.
 
 The `--human-review` flag layers on a required human approval if you want a person in the
 loop as well.
@@ -42,18 +41,13 @@ curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply
 curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply.sh \
   | bash -s -- owner/repo --apply
 
-# clud-bug review gate (requires the clud-bug-review status check):
-curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply.sh \
-  | bash -s -- owner/repo clud-bug --apply
-
 # Public repo with outside contributors — require a HUMAN code-owner approval:
 curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply.sh \
   | bash -s -- owner/repo public-guard --apply
 
-# Full clud-bug + logmind stack (canonical 4 contexts ship in the variant),
-# plus your project's pytest matrix as extra required checks:
+# Your project's pytest matrix as required checks:
 curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply.sh \
-  | bash -s -- owner/repo skdd --apply \
+  | bash -s -- owner/repo --apply \
       --extra-check 'pytest (ubuntu-latest / py3.10)' \
       --extra-check 'pytest (ubuntu-latest / py3.12)'
 ```
@@ -61,12 +55,11 @@ curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/bin/apply
 `--extra-check 'CONTEXT NAME'` is repeatable and appends project-specific status
 check contexts to the variant's `required_status_checks` list at apply time. Lets
 a single command match a project's actual CI without forking the variant JSON.
-Only works against variants that ship `required_status_checks`
-(`skdd`, `clud-bug`); errors cleanly on `baseline`/`public-guard` since they deliberately
-omit that rule.
+Works with every variant: `baseline`, `clud-bug`, and `public-guard` ship no
+such rule, so it makes a strict one holding exactly the checks you give.
 
 Every variant above ships `bypass_actors` pre-populated with the **Repository
-admin** role — unconditionally, not just for `skdd`. `--bypass-admin` is an
+admin** role — unconditionally. `--bypass-admin` is an
 idempotent no-op against that default; `--no-bypass-admin` strips it, and
 doing so will make `apply.sh`'s own pre-apply validation refuse the run (see
 [Admin bypass flag](#admin-bypass-flag) below for why, and what to do instead).
@@ -78,41 +71,36 @@ Requires the [`gh`](https://cli.github.com) CLI authenticated against the target
 | Variant | Required status checks | Human approval | Use when |
 |---|---|---|---|
 | `baseline` (default) | none — structural floor only | no | Any repo, public or private — the secure minimum (PR required, no force-push/deletion, linear, squash-only, threads must resolve). Layer checks/approval as needed. *(`external` is a deprecated alias for `baseline`.)* |
-| `clud-bug` | `clud-bug-review` (pinned to App `3944857`) — **strict** | no | Repos that run [**clud-bug**](https://github.com/thrillmade/clud-bug) reviews and want the review to gate merges (but not logmind). |
-| `skdd` | `clud-bug-review` (pinned to App `3944857`), `check-derived-docs`, `check-decisions`, `check-links` — **strict** | no | The **canonical [SkDD](https://github.com/thrillmade/protocol)-toolchain ruleset** (protocol SPEC §7) — thrillmade-toolchain repos ([**clud-bug**](https://github.com/thrillmade/clud-bug) / [**logmind**](https://logmind.dev) / protocol). Both tools must be installed. *(Renamed from `clud-bug-logmind`, still a deprecated alias.)* |
+| `clud-bug` | none — currently the same rules as `baseline` | no | Kept so existing commands still work. |
 | `public-guard` | none (advisory checks don't count) | **yes — code-owner, 1 approval** | **Public** repos with outside contributors: an outsider's fork PR needs a **human** maintainer/code-owner approval. A bot review check is advisory and never substitutes. Requires a CODEOWNERS file. |
 
 > The old `copilot` variant (GitHub's built-in reviewer) has been removed. An `agentic` variant — a scoped bot bypass for bot-merged internal PRs — is planned.
 
-> 💡 Pairs nicely with [**clud-bug**](https://github.com/thrillmade/clud-bug): a one-command (`npx clud-bug init`) install of a Claude PR-review GitHub Action that auto-discovers project-aware review skills from [skills.sh](https://skills.sh) and resolves its own review threads when issues are fixed — which is exactly what the `required_review_thread_resolution` gate in this ruleset is designed to lean on. This repo itself uses clud-bug; see PR #2 / #3 for live review examples.
+> Pairs with [**clud-bug**](https://github.com/thrillmade/clud-bug), a command that checks another agent reviewed the work before it lands. It adds no GitHub check, so no variant needs one for it.
 
 All variants share the structural rules: PR required, force push and deletion blocked,
 linear history, squash-only merges, dismiss stale reviews, all threads must resolve.
-The `baseline` and `public-guard` variants **deliberately omit** a `required_status_checks` rule
+The `baseline`, `clud-bug`, and `public-guard` variants **omit** a `required_status_checks` rule
 (GitHub's API rejects an empty list, and we can't know your CI workflow names) — add the
-rule with your contexts manually after install. The `clud-bug` and `skdd` variants ship that
-rule with the canonical contexts.
+rule with your contexts manually after install, or pass `--extra-check`.
 
-> **Un-forgeability (`integration_id` pin):** the `clud-bug-review` entry in both the
-> `clud-bug` and `skdd` variants pins `"integration_id": 3944857` — the `clud-bug[bot]`
-> GitHub App's own ID — in addition to the `context` name. Without it, `context` alone is
-> forgeable: **any** token with `statuses:write` (a PAT, a workflow's default
-> `GITHUB_TOKEN`, another app) can post a check named `clud-bug-review` and satisfy the
-> gate, and because GitHub resolves a required status check by taking the latest
-> report for that context/name, a forged report posted after the real one wins. Per
-> GitHub's docs, once `integration_id` is set, "if the status is set by any other
-> person or integration, merging won't be allowed" — only App `3944857` can satisfy
-> that entry. `check-derived-docs`/`check-decisions`/`check-links` in `skdd` are
-> deliberately left context-only: they're plain Actions workflow checks (no dedicated
-> App id to pin). See [`bin/verify-integration-id-pin.sh`](bin/verify-integration-id-pin.sh)
-> for the forged-vs-genuine verification harness and manual run instructions.
+> **No variant requires `clud-bug-review`.** The hosted clud-bug GitHub App that posted
+> it was turned off on 2026-12-25, so requiring it would block every merge. A repository
+> that already requires it keeps it until the rule is changed. To drop only that check,
+> remove that one entry in GitHub's settings (Settings → Rules → Rulesets), or run
+> `apply.sh` again with every check you want to keep as `--extra-check`, plus
+> `--allow-weakening`. Read the dry run first: `--allow-weakening` alone, with a preset
+> that has no status-check rule, deletes the whole rule, your own checks included. A kept
+> check comes back by name only, without any App pin it had.
+> `bin/validate-ruleset.sh` still rejects an unpinned `clud-bug-review` entry.
 
-> **Note on `skdd`'s strict mode:** `strict_required_status_checks_policy: true`
-> in this variant is load-bearing for logmind v0.2's per-PR derived-file model (`docs/timeline.md`
-> regenerated on every PR). Without rebase-before-merge, two concurrent PRs can each pass
-> `check-derived-docs` independently and then deadlock on conflicting regens at merge time.
-> If logmind ever changes that model (e.g. v0.3 auto-merges `timeline.md`), revisit whether
-> strict mode is still required here.
+> **Still on the old `skdd` ruleset?** Put `baseline` over it once logmind 2.0 is installed, and before
+> you merge the pull request that removes logmind's workflows. `baseline` replaces the whole ruleset,
+> so first run `apply.sh owner/repo baseline` and read its `weakens:` lines. They should name only
+> `check-derived-docs`, `check-decisions`, and `check-links`. To keep anything else they name, add
+> `--human-review` for a required approval, and `--extra-check` for each check. A rule you added by hand
+> has no flag: add it again afterward in GitHub's settings. Then run it with
+> `--apply --allow-weakening`.
 
 `require_last_push_approval` defaults to `false`. It would deadlock merges in 0-approval
 mode (`require_last_push_approval: true` + `required_approving_review_count: 0` means
@@ -140,16 +128,12 @@ Pass `--human-review` only if you want to layer a human approver on top.
 `--bypass-admin` pre-populates `bypass_actors` with the **Repository admin** role
 (`actor_type: RepositoryRole`, `actor_id: 5`, `bypass_mode: always`).
 
-**Every variant ships this bypass by default now** — `baseline`, `clud-bug`,
-`public-guard`, and `skdd` alike. That used to be true only for `skdd`, on the
-reasoning that the other three "don't have a self-mod ceremony built in." That
-reasoning was backwards: [protocol SPEC section 6.6](https://github.com/thrillmade/protocol)
-requires the admin bypass **unconditionally** — "the ruleset MUST carry a bypass
-held by repository administrators... a change to a gate's own workflow cannot
-pass the gate it changes, and an incident fix cannot wait for one." A ruleset
-with *no* self-mod ceremony needs the bypass *more*, not less, because there is
-no other legal path past a gate that is blocking its own fix. `rulesets/*.json`
-now bake the bypass in directly (not just at apply time), so a bare `apply.sh
+**Every variant ships this bypass by default now** — `baseline`, `clud-bug`, and
+`public-guard` alike. A ruleset has to carry a bypass for repository
+administrators, unless all it does is block deletion, because a change to a
+gate's own workflow can't pass the gate it changes, and an incident fix can't wait. Without it, there is no
+other legal path past a gate that is blocking its own fix. `rulesets/*.json`
+bake the bypass in directly (not just at apply time), so a bare `apply.sh
 owner/repo --apply` with no other flags — the Quickstart default — ships a conformant
 ruleset, and so does pointing `bin/validate-ruleset.sh` straight at any of
 `rulesets/*.json`.
@@ -165,17 +149,11 @@ ruleset, and so does pointing `bin/validate-ruleset.sh` straight at any of
   you plan to supply a different qualifying bypass yourself (e.g. an
   `OrganizationAdmin` entry) before applying.
 
-**Why it matters for clud-bug specifically:** `clud-bug`'s reviewer action
-(`anthropics/claude-code-action`) deliberately refuses (HTTP 401) to review pull
-requests that modify its own workflow files under `.github/workflows/clud-bug-*.yml`.
-This is a self-mod guard — without it, a malicious PR could rewrite the reviewer
-to rubber-stamp itself. The cost is that *legitimate* self-mod PRs (e.g. routine
-`npx clud-bug upgrade` version bumps) also fail the required `clud-bug-review`
-check and deadlock against `required_status_checks`. This is the sharpest example
-of SPEC 6.6's general point, not a special case of it — `skdd` and `clud-bug`
-just make the deadlock visible sooner because they ship `required_status_checks`.
+**Why it matters:** a required check can be unable to pass on the change that would fix it. A workflow
+that refuses to run on a pull request that edits it is one example: that pull request waits for a check
+that never passes. That is why the bypass is required.
 
-Three ways out of a deadlocked self-mod PR:
+Three ways out for a pull request stuck like that:
 1. **The admin bypass (on by default on every variant):** a repo admin can merge
    the stuck PR via "Bypass branch protections" without touching the ruleset.
 2. **Hand-PATCH `bypass_actors` mid-merge** via `gh api --method PUT repos/$REPO/rulesets/$ID`
@@ -200,8 +178,8 @@ which is worth knowing, not worth blocking. See [Validating a ruleset before it 
 ### `apply.sh`: dry run by default
 
 ```sh
-./bin/apply.sh owner/repo skdd --with-dependabot=python           # dry run: print each change, write nothing
-./bin/apply.sh owner/repo skdd --with-dependabot=python --apply   # write what is needed
+./bin/apply.sh owner/repo baseline --with-dependabot=python           # dry run: print each change, write nothing
+./bin/apply.sh owner/repo baseline --with-dependabot=python --apply   # write what is needed
 ```
 
 `apply.sh` makes three kinds of write, and a dry run (no `--apply`) makes none of them. It
@@ -409,15 +387,10 @@ When `bin/ruleset-compare.sh` is not beside the script (the `curl | bash` path),
 
 ## After install — manual steps
 
-1. **Add a `Require status checks to pass` rule** with your CI workflow names.
-   - **`baseline` / `public-guard` variants:** the ruleset ships without this rule
-     (GitHub's API rejects an empty list, and we can't know your workflow names).
-     Add it via Settings → Rules → Rulesets → `reporulez-default` → "Require
-     status checks to pass".
-   - **`skdd` variant: skip this step.** The ruleset already ships
-     this rule with the four canonical contexts (`clud-bug-review`,
-     `check-derived-docs`, `check-decisions`, `check-links`) and strict mode on.
-     Editing the rule manually here will clobber those contexts.
+1. **Add a `Require status checks to pass` rule** with your CI workflow names. The ruleset ships
+   without this rule (GitHub's API rejects an empty list, and we can't know your workflow names).
+   Pass `--extra-check` to `apply.sh`, or add it via Settings → Rules → Rulesets →
+   `reporulez-default` → "Require status checks to pass".
 2. **Drop in templates** if you want:
    ```sh
    curl -fsSL https://raw.githubusercontent.com/thrillmade/reporulez/main/templates/CODEOWNERS \
@@ -450,7 +423,7 @@ When `bin/ruleset-compare.sh` is not beside the script (the `curl | bash` path),
    target repo if you pass `--with-dependabot=<ecosystem>` on the same invocation:
 
    ```sh
-   ./bin/apply.sh owner/repo skdd --with-dependabot=python
+   ./bin/apply.sh owner/repo baseline --with-dependabot=python
    ```
 
    Without `--apply` this prints whether the file would be created or replaced and
@@ -469,7 +442,7 @@ When `bin/ruleset-compare.sh` is not beside the script (the `curl | bash` path),
    > is that the target repo's *existing* ruleset already contains Repository
    > admin in `bypass_actors`. Since every variant now ships that bypass by
    > default (see [Admin bypass flag](#admin-bypass-flag)), this works out of
-   > the box for `baseline`/`clud-bug`/`public-guard`/`skdd` alike, as long as
+   > the box for `baseline`/`clud-bug`/`public-guard` alike, as long as
    > the repo's existing ruleset was applied with a version of `apply.sh`
    > from this change or later (or with an explicit `--bypass-admin`) and was
    > not applied with `--no-bypass-admin`. If the *existing* ruleset predates
@@ -478,16 +451,6 @@ When `bin/ruleset-compare.sh` is not beside the script (the `curl | bash` path),
    > temporarily editing the existing ruleset on GitHub (Settings → Rules →
    > Rulesets → `reporulez-default` → add Repository admin to `Bypass list`)
    > or temporarily deleting the existing ruleset before re-applying.
-3. **Verify entitlement / app install:**
-   - `clud-bug` variant: [clud-bug](https://github.com/thrillmade/clud-bug) must be installed —
-     the `clud-bug-review` check comes from its workflow; without it, PRs block forever under strict mode.
-   - `skdd` variant: **both** [clud-bug](https://github.com/thrillmade/clud-bug)
-     **and** [logmind](https://logmind.dev) must be installed on the target repo
-     (run `npx clud-bug init` and `logmind init --all-agents --install-hook`).
-     The shipped `required_status_checks` rule pins four contexts that come from
-     those tools' workflows; if either tool is missing, those checks will never
-     report and every PR will block forever (`strict_required_status_checks_policy: true`).
-
 ## Validating a ruleset before it applies
 
 Nothing checked a ruleset's *contents* before it was POST/PUT to a repository
@@ -507,7 +470,7 @@ It is also a standalone tool: point it at any ruleset JSON and it checks the
 same fields, with no reporulez-specific assumptions.
 
 ```sh
-./bin/validate-ruleset.sh rulesets/skdd.json
+./bin/validate-ruleset.sh rulesets/baseline.json
 echo "$RULESET_JSON" | ./bin/validate-ruleset.sh -
 gh api repos/owner/repo/rulesets/12345 | ./bin/validate-ruleset.sh -
 ```
@@ -515,7 +478,7 @@ gh api repos/owner/repo/rulesets/12345 | ./bin/validate-ruleset.sh -
 Two severities. **ERROR** (`✗`) makes the ruleset invalid and blocks apply.sh
 / apply-org.sh. **WARNING** (`⚠`) prints but never blocks — it flags a
 design choice worth reconsidering on a ruleset that already conforms to
-every SPEC requirement this script checks.
+every requirement this script checks.
 
 What it checks:
 
@@ -540,7 +503,7 @@ What it checks:
   Write-/Maintain-role holder). What *is* true: `OrganizationAdmin` excuses
   every organization owner unconditionally — a population nobody
   administers per-repository, unlike `RepositoryRole` `admin` (id=5), which
-  is scoped to whoever holds *this* repo's own Admin role. SPEC section 6.6
+  is scoped to whoever holds *this* repo's own Admin role. reporulez
   requires every ruleset carry an admin bypass so a gate can't block the
   fix to its own workflow; restoring a deleted branch isn't editing a
   gate's workflow, so that rationale doesn't obviously require the
@@ -645,15 +608,15 @@ comparison.
 
 ## Upgrading logmind
 
-After bumping the logmind CLI, re-run `logmind init` to refresh the shipped
-workflow templates:
+logmind 2.0 ships no workflows. After bumping the CLI, run `logmind init`:
 
 ```sh
 brew upgrade thrillmade/tap/logmind   # or: curl -fsSL https://logmind.dev/install.sh | bash
-logmind init                          # idempotent refresh in v0.2.1+ — rewrites
-                                      # workflow templates in place, leaves
-                                      # docs/ and .logmind/ untouched
+logmind init
 ```
+
+A project coming from 1.x has hooks, workflows, and required checks to take out. Follow
+[Moving an old project over](https://github.com/thrillmade/logmind/blob/main/docs/design.md#moving-an-old-project-over).
 
 For clud-bug, see [thrillmade/clud-bug](https://github.com/thrillmade/clud-bug)'s
 README for the current upgrade flow.
@@ -671,7 +634,7 @@ To require a human approval in this path, edit the JSON's `required_approving_re
 
 ## Out of scope (for now)
 
-- Org-level *variants* that mirror the repo-level `clud-bug`/`skdd`/`public-guard` opinions — the org presets cover the two-tier main/dev model and one required `ci` check (see [Org-level rulesets](#org-level-rulesets)); per-tool required checks at org level are not built
+- Org-level *variants* that mirror the repo-level `clud-bug`/`public-guard` opinions — the org presets cover the two-tier main/dev model and one required `ci` check (see [Org-level rulesets](#org-level-rulesets)); per-tool required checks at org level are not built
 - Tag protection
 - Push rulesets (file paths, file sizes, etc.)
 - Required signed commits — high friction for AI agents without signing keys

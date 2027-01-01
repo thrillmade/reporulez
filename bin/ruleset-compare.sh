@@ -191,7 +191,10 @@ def rules($l; $p):
   else
     ( $l[] as $lr
       | ([$p[] | select(.type == $lr.type)] | first) as $pr
-      | if $pr == null then w("would remove rule \($lr.type)")
+      | if $pr == null then
+          ([$lr.parameters? | objects | .required_status_checks? | arrays | .[] | check_name]) as $lost
+          | w("would remove rule \($lr.type)"
+              + if $lost == [] then "" else " (required checks lost: \($lost | join(", ")))" end)
         else each_difference("\($lr.type)."; $lr; $pr;
           if .k == "parameters" and (.l | type) == "object" then
             if $lr.type == "pull_request" then pull_request_params(.l; .p)

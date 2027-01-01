@@ -25,16 +25,6 @@
         "dismiss_stale_reviews_on_push": true,
         "allowed_merge_methods": ["squash"]
       }
-    },
-    {
-      "type": "required_status_checks",
-      "parameters": {
-        "strict_required_status_checks_policy": true,
-        "do_not_enforce_on_create": false,
-        "required_status_checks": [
-          { "context": "clud-bug-review", "integration_id": 3944857 }
-        ]
-      }
     }
   ]
 }

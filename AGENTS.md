@@ -6,18 +6,19 @@ Claude Code, Cline, Continue, Aider, ...) read this file directly. Per-tool
 files like `CLAUDE.md` or `.cursorrules` are stubs that point here so the
 guidance lives in one place.
 
-<!-- logmind-start -->
-<!-- logmind-block-version: v7-pointer -->
-## Decision logging — `logmind log` is the commit primitive
+## How work lands here
 
-**`logmind log` replaces `git add` + `git commit` + `git push` for any change that carries a decision** — do not run those git commands directly.
+Finished work goes into `dev`, through clud-bug. When a piece is finished and committed, `clud-bug review <commit>` prints the briefs. Send each one whole to its own `reviewer` agent, fix what blocks, push, open a pull request into `dev`, and run `clud-bug land <pull request>` once every check has finished. [clud-bug's review record](https://github.com/thrillmade/clud-bug/blob/main/docs/review-record.md) has the rest. Only the owner merges into `main`.
+
+## Say why
+
+A change that decides something says why, in `docs/decisions-branches/<branch>.md`: what was decided, the reason, what else was considered, and what follows from it. [logmind](https://logmind.dev) writes the entry:
 
 ```bash
-logmind log "summary" -r "why" -a "alternative" -i "implication"
+logmind log --no-commit --no-interactive "what" -r "why" -a "what else was considered" -i "what follows"
 ```
 
-This project uses [logmind](https://logmind.dev). What counts as a decision, branch routing, `--stage scoped` for unrelated WIP, `logmind doctor`, and the required-reading list ([`docs/timeline.md`](docs/timeline.md), [`docs/decisions.md`](docs/decisions.md), [`docs/file-structure.md`](docs/file-structure.md), `docs/decisions-branches/<branch>.md`) all live in the **`logmind` agent skill** at https://github.com/thrillmade/agent-skills/tree/main/skills/logmind.
-<!-- logmind-end -->
+Commit that file by name, with your own files. Without `--no-commit`, logmind commits every changed file in the folder. `logmind timeline --full` prints the history. `logmind log` also warns about links to `docs/timeline.md`, a page that's gone. Ignore those.
 
 ## Project Overview
 
@@ -25,21 +26,17 @@ This project uses [logmind](https://logmind.dev). What counts as a decision, bra
 development. The installer (`bin/apply.sh`, a dry run unless `--apply`) tunes target-repo
 settings (auto-merge, squash-only, delete-on-merge) and writes a ruleset that requires
 PRs, blocks force pushes and default-branch deletions, enforces thread
-resolution, and layers on a review gate depending on variant. Four variants
-— `baseline` (structural floor only), `clud-bug` (adds the `clud-bug-review`
-required status check), `skdd` (adds the full clud-bug + logmind toolchain
-check set), and `public-guard` (adds a required human code-owner approval)
+resolution, and layers on a review gate depending on variant. There are 3 variants
+— `baseline` (structural floor only), `clud-bug` (currently the same rules as
+`baseline`), and `public-guard` (adds a required human code-owner approval)
 — plus a `--human-review` flag. `bin/apply-org.sh` compares the org-level
 presets (`rulesets/org-*.json`) with the live org rulesets, and applies one
 only with `--apply`.
 See `README.md` for the full design.
 
-This repo itself uses the `baseline` variant (the direct rename target of the
-old `external` variant this line used to name — see #63): clud-bug is the AI
-reviewer (now delivered via the `clud-bug[bot]` GitHub App installed at the
-thrillmade org — no per-repo workflow, so no required-check rule is needed
-here), logmind enforces decision logging, and CI gates every PR on
-`check-decisions` and `check-links` (all currently passing).
+This repo has no ruleset of its own: the organization's rulesets cover it. clud-bug
+checks that another agent reviewed the work before it lands, logmind writes the
+decision log, and CI gates every PR on `ci`.
 
 ## Development Commands
 
@@ -55,7 +52,7 @@ bash -n bin/apply.sh
 # --apply writes only provable tightenings; --allow-weakening / --allow-bypass-removal
 # permit their own kind. Every read comes first, so a failed read writes nothing.
 # Never re-run it blind: the presets carry one bypass actor, live may carry more.
-./bin/apply.sh <owner/repo> [baseline|clud-bug|skdd|public-guard] [--apply] [--allow-weakening] [--allow-bypass-removal] [--human-review]
+./bin/apply.sh <owner/repo> [baseline|clud-bug|public-guard] [--apply] [--allow-weakening] [--allow-bypass-removal] [--human-review]
 
 # Compare an org-level preset with the live org. Dry run by default: writes nothing.
 # --apply writes only a change it can show tightens (or creates a missing ruleset);
@@ -65,7 +62,7 @@ bash -n bin/apply.sh
 ./bin/apply-org.sh <org> [org-baseline|org-default-protection|org-staging|org-ci-must-pass|org-no-delete-dev-main] [--apply] [--allow-weakening] [--allow-bypass-removal]
 
 # Validate a ruleset's required fields before it is ever applied
-./bin/validate-ruleset.sh rulesets/skdd.json
+./bin/validate-ruleset.sh rulesets/baseline.json
 
 # The validator's own regression guard — run it before you push
 bash tests/test-validate-ruleset.sh
@@ -75,6 +72,9 @@ bash tests/test-org-scripts.sh
 
 # apply.sh's dry run, refusals and write order, against the same kind of fake gh
 bash tests/test-apply-repo.sh
+
+# The Dependabot target-branch check (needs PyYAML)
+bash tests/test-check-dependabot-target.sh
 ```
 
 `tests/test-validate-ruleset.sh` covers `bin/validate-ruleset.sh`.
@@ -99,7 +99,8 @@ base is `main`, so set it by hand.
 
 **Into `dev`: an independent adversarial review.** A different agent than the
 one that wrote the change — a fresh context window on the same agent is not a
-different agent.
+different agent. `clud-bug land` checks for the review: see
+[How work lands here](#how-work-lands-here).
 
 **Into `main`: a person.** An agent reports the batch ready and hands off.
 
@@ -110,40 +111,9 @@ After cloning, contributors should:
 1. **Install logmind** locally (CLI tool used to log decisions):
    ```bash
    brew install thrillmade/tap/logmind   # macOS + Linux; or: curl -fsSL https://logmind.dev/install.sh | bash
-   logmind install-hook   # .git/hooks/pre-commit
    ```
-   The same enforcement runs on every PR via `.github/workflows/check-decisions.yml`
-   (shipped by logmind itself), so skipping the local hook only delays the failure —
-   it still blocks merge.
 
-2. **When CI flags `docs/timeline.md` as stale,** regenerate it locally and push:
-   ```bash
-   logmind timeline --write docs/timeline.md
-   git add docs/timeline.md
-   git commit -m "regen: docs/timeline.md"
-   git push
-   ```
-   `docs/timeline.md` is a derived file — auto-regenerated chronological overview
-   across all branches. The `check-derived-docs` workflow (`.github/workflows/regen-timeline.yml`)
-   fails fast when it's stale. Running `logmind timeline --write` locally before
-   pushing avoids the red CI run.
-
-<!-- clud-bug-start -->
-<!-- clud-bug-block-version: v2 -->
-## clud-bug — Claude PR review
-
-This repo uses [clud-bug](https://cludbug.dev) for automatic PR reviews.
-Full collaboration rules — fix-push flow, skill structure, comment format,
-strict-mode mechanics, workflow-edit constraint — live in the bundled
-[`clud-bug-collaboration` skill](.claude/skills/clud-bug-collaboration/SKILL.md).
-Read that skill before pushing fixes addressing prior review threads.
-
-Strict mode is **on** in this repo (workflow check fails on critical findings). Toggle via `.claude/skills/.clud-bug.json`
-(read from PR **base ref**, so PRs can't disable strict-mode on themselves).
-
-For agent invocations of the `clud-bug` CLI, prefer `CLUD_BUG_QUIET=1`
-(or pass `--quiet`) — suppresses progress chatter and emits a single
-`ok <key-value>` summary line per command.
-
-_Installed at clud-bug v0.7.0-rc.20._
-<!-- clud-bug-end -->
+2. **Set up clud-bug**, which prints the review briefs and lands the work. It needs Node 22.12
+   or later, 2 hooks in your own Claude settings, and a `reviewer` agent. Without the hooks, no
+   review is saved, so `clud-bug land` refuses, but nothing stops a plain merge. [Its README](https://github.com/thrillmade/clud-bug#a-first-run)
+   has the steps.

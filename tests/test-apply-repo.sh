@@ -43,7 +43,8 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --method|-X) method="$2"; shift 2 ;;
     --jq|-q) jqexpr="$2"; shift 2 ;;
-    --input|-f|-F|-H) shift 2 ;;
+    --input) cat "$2" >> "$FAKE_GH_DIR/inputs.json"; shift 2 ;;
+    -f|-F|-H) shift 2 ;;
     --paginate|--silent) shift ;;
     -*) echo "fake gh: unsupported flag: $1" >&2; exit 99 ;;
     *) path="$1"; shift ;;
@@ -183,7 +184,7 @@ expect_order() {
 }
 
 # --- control: every preset against itself-as-live is no difference --------------
-for v in baseline clud-bug skdd public-guard; do
+for v in baseline clud-bug public-guard; do
   for mode in "--dry" "--apply"; do
     new_case; script_live "$v"
     flag=(); [[ "$mode" == "--apply" ]] && flag=(--apply)
@@ -398,16 +399,85 @@ expect_exit "an unknown ecosystem exits 2" 2
 run "$APPLY" "$R" baseline --no-bypass-admin --apply
 expect_exit "--no-bypass-admin is still refused by the validator" 2
 expect_writes "--no-bypass-admin writes nothing" 0
-new_case; script_live skdd
-run "$APPLY" "$R" skdd --extra-check 'pytest (ubuntu-latest / py3.12)' --apply
+# No shipped preset requires checks, so a copy of bin/ gets one that does as
+# its baseline.
+FORK="$WORK/fork"
+mkdir -p "$FORK/rulesets"
+cp -R "$REPO_ROOT/bin" "$FORK/bin"
+cp "$SCRIPT_DIR/fixtures/preset-with-checks.json" "$FORK/rulesets/baseline.json"
+script_live_with_checks() {
+  script_live baseline
+  rebuild GET "$RS/rulesets/111" 0 "$(as_live "$FORK/rulesets/baseline.json")"
+}
+for mode in "--dry" "--apply"; do
+  new_case; script_live_with_checks
+  flag=(); [[ "$mode" == "--apply" ]] && flag=(--apply)
+  run "$FORK/bin/apply.sh" "$R" baseline ${flag[@]+"${flag[@]}"}
+  expect_exit "preset with checks $mode: identical live exits 0" 0
+  expect_writes "preset with checks $mode: identical live writes nothing" 0
+done
+new_case; script_live_with_checks
+run "$FORK/bin/apply.sh" "$R" baseline --extra-check 'pytest (ubuntu-latest / py3.12)' --apply
 expect_exit "--extra-check adds a required check: a tightening --apply alone writes" 0
 expect_out "--extra-check is labelled tightens" "tightens: adds required status check pytest (ubuntu-latest / py3.12)"
-for alias in external clud-bug-logmind; do
-  new_case
-  if [[ "$alias" == "clud-bug-logmind" ]]; then script_live skdd; else script_live baseline; fi
-  run "$APPLY" "$R" "$alias"
-  expect_exit "deprecated alias '$alias' still works" 0
+got="$(jq -c '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context]' "$FAKE_GH_DIR/inputs.json" 2>/dev/null)"
+[[ "$got" == '["ci","lint","pytest (ubuntu-latest / py3.12)"]' ]]
+record "--extra-check keeps the preset's own checks" $(( $? == 0 )) "sent: $got"
+# a preset with no status-check rule gets one, holding exactly the given checks
+for v in baseline clud-bug public-guard; do
+  new_case; script_live "$v"
+  run "$APPLY" "$R" "$v" --extra-check build --extra-check 'unit tests' --apply
+  expect_exit "$v --extra-check: adds the rule, a tightening --apply alone writes" 0
+  expect_out "$v --extra-check: labelled tightens" "tightens: adds rule required_status_checks"
+  got="$(jq -cS '.rules[] | select(.type == "required_status_checks")' "$FAKE_GH_DIR/inputs.json" 2>/dev/null)"
+  [[ "$got" == '{"parameters":{"do_not_enforce_on_create":false,"required_status_checks":[{"context":"build"},{"context":"unit tests"}],"strict_required_status_checks_policy":true},"type":"required_status_checks"}' ]]
+  record "$v --extra-check: writes a strict rule with exactly the given checks" $(( $? == 0 )) "sent: $got"
 done
+
+# dropping a preset's status-check rule names every required check that goes
+LIVE_CHECKS='.rules += [{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"do_not_enforce_on_create":false,"required_status_checks":[{"context":"clud-bug-review","integration_id":3944857},{"context":"build"}]}}]'
+new_case; script_live clud-bug "$LIVE_CHECKS"
+run "$APPLY" "$R" clud-bug --apply
+expect_exit "removing the live status-check rule is refused" 2
+expect_out "the weakens line names the checks that would be lost" "would remove rule required_status_checks (required checks lost: build, clud-bug-review)"
+expect_writes "refused removal writes nothing" 0
+
+# ...and keeping the repo's own check as --extra-check loses only the dead one
+new_case; script_live clud-bug "$LIVE_CHECKS"
+run "$APPLY" "$R" clud-bug --extra-check build --apply --allow-weakening
+expect_exit "keeping a check while dropping clud-bug-review applies" 0
+expect_out "only clud-bug-review is reported lost" "weakens: would remove or change required status check clud-bug-review"
+expect_no_out "the kept check is not reported lost" "required status check build"
+
+new_case; script_live baseline
+run "$APPLY" "$R" external
+expect_exit "deprecated alias 'external' still works" 0
+
+# the retired preset, under either name, is refused before any gh call
+for name in skdd clud-bug-logmind; do
+  for mode in "--dry" "--apply"; do
+    new_case; script_live baseline
+    flag=(); [[ "$mode" == "--apply" ]] && flag=(--apply)
+    run "$APPLY" "$R" "$name" ${flag[@]+"${flag[@]}"}
+    expect_exit "retired preset $name $mode exits 2" 2
+    expect_out "retired preset $name $mode says why and what to use" "refused: the skdd preset (also called clud-bug-logmind) is gone: logmind 2.0 has none of the 3 checks it required. Use baseline."
+    [[ ! -s "$FAKE_GH_LOG" ]]
+    record "retired preset $name $mode makes no gh call" $(( $? == 0 )) "calls were recorded"
+  done
+done
+
+# the way out for a repository that still has the old ruleset: baseline over it
+OLD_CHECKS='.rules += [{"type":"required_status_checks","parameters":{"strict_required_status_checks_policy":true,"do_not_enforce_on_create":false,"required_status_checks":[{"context":"check-derived-docs"},{"context":"check-decisions"},{"context":"check-links"}]}}]'
+new_case; script_live baseline "$OLD_CHECKS"
+run "$APPLY" "$R" baseline --apply
+expect_exit "baseline over the old ruleset needs --allow-weakening" 2
+expect_writes "without --allow-weakening nothing is written" 0
+new_case; script_live baseline "$OLD_CHECKS"
+run "$APPLY" "$R" baseline --apply --allow-weakening
+expect_exit "baseline --allow-weakening replaces the old ruleset" 0
+got="$(jq -c '[.rules[] | select(.type == "required_status_checks")]' "$FAKE_GH_DIR/inputs.json" 2>/dev/null)"
+[[ "$got" == '[]' ]]
+record "the replacement requires none of the 3 checks" $(( $? == 0 )) "sent: $got"
 
 # an unexpected internal failure (mktemp fails: under set -e that is exit 1,
 # the "difference exists" code) is reported as 2

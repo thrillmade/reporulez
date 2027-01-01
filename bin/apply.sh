@@ -2,7 +2,7 @@
 # Compare (by default) or apply (with --apply) the reporulez default ruleset,
 # repo settings and (optionally) dependabot config on a target repository.
 #
-# Usage: apply.sh <owner/repo> [baseline|clud-bug|skdd|public-guard] \
+# Usage: apply.sh <owner/repo> [baseline|clud-bug|public-guard] \
 #                              [--apply] [--allow-weakening] [--allow-bypass-removal] \
 #                              [--human-review] \
 #                              [--bypass-admin | --no-bypass-admin] \
@@ -58,32 +58,27 @@
 # and its write is not detected.
 #
 # Defaults: baseline variant, no human review required (AI auto-mode). Every
-# repo-level variant (baseline/clud-bug/public-guard/skdd) now SHIPS the
-# Repository admin bypass in its rulesets/*.json — protocol SPEC section 6.6
-# makes that bypass unconditional ("a change to a gate's own workflow cannot
-# pass the gate it changes, and an incident fix cannot wait for one"), and
+# repo-level variant (baseline/clud-bug/public-guard) SHIPS the Repository
+# admin bypass in its rulesets/*.json. A ruleset has to carry one for
+# repository administrators, unless all it does is block deletion, because a
+# change to a gate's own workflow can't pass the gate it changes, and an
+# incident fix can't wait.
 # bin/validate-ruleset.sh enforces it on every apply regardless of variant.
 # --bypass-admin is therefore an idempotent no-op against the shipped
 # default (kept for forked/hand-edited rulesets that don't carry it yet);
 # --no-bypass-admin actively strips it — see the flag's own comment below
 # for what that does to the pre-apply validation.
 #
-# The skdd variant extends baseline with a required_status_checks
-# rule for the canonical contexts shipped by both tools (clud-bug-review,
-# check-derived-docs, check-decisions, check-links) and strict_required_status_checks_policy: true
-# so branches must be up to date — load-bearing for logmind's per-PR
-# derived-file conflict-free property.
+# The skdd preset (once also clud-bug-logmind) is gone: logmind 2.0 has none
+# of the 3 checks it required. Both names are refused.
 #
 # --bypass-admin pre-populates bypass_actors with "Repository admin" (RepositoryRole
 # id=5, bypass_mode=always) — idempotent, since every shipped variant's JSON
-# already carries this entry (SPEC section 6.6 makes it unconditional, not
-# just an skdd self-mod convenience: a gate that blocks its own repair is
-# the exact failure the bypass exists to prevent, on every variant, not only
-# the one with a self-mod ceremony). --no-bypass-admin strips it explicitly.
+# already carries this entry. --no-bypass-admin strips it explicitly.
 # Doing so on any of these variants leaves bypass_actors with no qualifying
 # admin bypass at all, so the pre-apply validate-ruleset.sh call below will
 # refuse the apply outright (admin-bypass-required, unconditionally) — that
-# is SPEC section 6.6 doing its job, not a bug here. Pass --no-bypass-admin
+# is the rule doing its job, not a bug here. Pass --no-bypass-admin
 # only if you intend to add a different qualifying bypass yourself before
 # applying (e.g. hand-editing the ruleset afterward is not this script's
 # job).
@@ -91,9 +86,9 @@
 # --extra-check 'CONTEXT NAME' is repeatable and adds project-specific status
 # check contexts (e.g. pytest matrix slots) to the ruleset's required_status_checks
 # list at apply time. Lets a single apply.sh call match a project's actual CI
-# without forking the variant JSON. Requires the chosen variant to ship a
-# required_status_checks rule — works with skdd; errors out cleanly
-# on baseline/public-guard (which deliberately don't ship that rule).
+# without forking the variant JSON. Works with every variant: one that ships no
+# required_status_checks rule (baseline/clud-bug/public-guard) gets a strict
+# rule holding exactly the given checks.
 #
 # --with-dependabot=<ecosystem> writes the matching templates/dependabot/<eco>.yml
 # template to the target repo's .github/dependabot.yml in the same apply.sh call.
@@ -169,9 +164,9 @@ ALLOW_BYPASS_REMOVAL="false"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    baseline|clud-bug|skdd|public-guard) VARIANT="$1"; shift ;;
+    baseline|clud-bug|public-guard) VARIANT="$1"; shift ;;
     external) VARIANT="baseline"; shift ;;  # deprecated alias → baseline (renamed: the structural secure floor)
-    clud-bug-logmind) VARIANT="skdd"; shift ;;  # deprecated alias → skdd (renamed: the canonical SkDD-toolchain bundle)
+    skdd|clud-bug-logmind) refuse "the skdd preset (also called clud-bug-logmind) is gone: logmind 2.0 has none of the 3 checks it required. Use baseline." ;;
     --apply) APPLY="true"; shift ;;
     --allow-weakening) ALLOW_WEAKENING="true"; shift ;;
     --allow-bypass-removal) ALLOW_BYPASS_REMOVAL="true"; shift ;;
@@ -201,8 +196,8 @@ if [[ -n "$WITH_DEPENDABOT" ]]; then
 fi
 
 # No per-variant default switch anymore: every repo-level variant's JSON
-# already ships the Repository admin bypass (SPEC section 6.6 makes it
-# unconditional, not skdd-specific). BYPASS_ADMIN empty means "leave
+# already ships the Repository admin bypass, which is unconditional.
+# BYPASS_ADMIN empty means "leave
 # bypass_actors exactly as the variant shipped it" — neither flag block
 # below runs, and the shipped default (present) stands.
 
@@ -262,8 +257,7 @@ fi
 
 # Patch bypass_actors if --bypass-admin: Repository admin role (id=5) gets
 # bypass_mode=always. Lets repo admins merge PRs that legitimately can't
-# satisfy every required check (e.g. clud-bug self-mod PRs where the
-# clud-bug-review action 401s by design on its own workflow edits) without
+# satisfy every required check (e.g. a change to a gate's own workflow) without
 # disabling the ruleset globally.
 if [[ "$BYPASS_ADMIN" == "true" ]]; then
   info "Patching bypass_actors: Repository admin (RepositoryRole id=5, bypass_mode=always)"
@@ -294,12 +288,17 @@ fi
 
 # Patch required_status_checks with each --extra-check value. Lets a single
 # apply.sh call add project-specific contexts (e.g. pytest matrix slots) without
-# forking the variant JSON. The variant must already ship a required_status_checks
-# rule (skdd and clud-bug do); other variants deliberately omit
-# that rule because GitHub's API rejects an empty checks list.
+# forking the variant JSON. A variant without a required_status_checks rule
+# (GitHub's API rejects an empty checks list, so it can't ship one) gets a
+# strict one here.
 if [[ ${#EXTRA_CHECKS[@]} -gt 0 ]]; then
-  echo "$RULESET_JSON" | jq -e '.rules | any(.type == "required_status_checks")' >/dev/null \
-    || die "--extra-check requires a variant that ships required_status_checks (use skdd or clud-bug, or skip --extra-check and add the rule manually in the UI)"
+  RULESET_JSON="$(echo "$RULESET_JSON" | jq '
+    if any(.rules[]; .type == "required_status_checks") then . else
+      .rules += [{type: "required_status_checks", parameters: {
+        strict_required_status_checks_policy: true,
+        do_not_enforce_on_create: false,
+        required_status_checks: []}}]
+    end')"
   for ctx in "${EXTRA_CHECKS[@]}"; do
     info "Adding required status check context: $ctx"
     RULESET_JSON="$(echo "$RULESET_JSON" | CTX="$ctx" jq '
@@ -552,39 +551,6 @@ Next steps you should do manually:
 EOF
 
 case "$VARIANT" in
-skdd)
-  # skdd ships required_status_checks with the four canonical contexts, so the
-  # manual "add a status-checks rule" step is skipped.
-  #
-  # No --no-bypass-admin caveat here: if this run reached step 4 at all, the
-  # applied ruleset passed validate-ruleset.sh's admin-bypass-required check
-  # (SPEC section 6.6, unconditional), so it carries a qualifying admin
-  # bypass. A --no-bypass-admin run that stripped the only qualifying entry
-  # would have been refused before step 1 ever ran (see --no-bypass-admin's
-  # own usage comment above) — there is no reachable state here where the
-  # bypass is absent.
-  cat >&2 <<EOF
-  1. (Optional) Drop in templates/CODEOWNERS and templates/pull_request_template.md.
-  2. Confirm BOTH clud-bug AND logmind are installed on this repo. The ruleset's
-     required_status_checks rule pins four contexts (clud-bug-review,
-     check-derived-docs, check-decisions, check-links) that come from those
-     tools' workflows. If either tool is missing, those checks will never
-     report on PRs and every PR will block forever (strict_required_status_checks_policy
-     is on). Install with:
-       npx clud-bug init
-       logmind init --all-agents --install-hook
-EOF
-  ;;
-clud-bug)
-  # clud-bug ships required_status_checks with just the clud-bug-review context.
-  cat >&2 <<EOF
-  1. (Optional) Drop in templates/CODEOWNERS and templates/pull_request_template.md.
-  2. Confirm clud-bug is installed on this repo. The ruleset's required_status_checks
-     rule pins the clud-bug-review context; if clud-bug is not installed the check
-     never reports and every PR blocks forever (strict policy is on). Install with:
-       npx clud-bug init
-EOF
-  ;;
 public-guard)
   cat >&2 <<EOF
   1. REQUIRED: add a CODEOWNERS file (templates/CODEOWNERS) listing the human
@@ -592,16 +558,15 @@ public-guard)
      and required_approving_review_count=1 — the "an outsider's PR needs a HUMAN
      maintainer approval" gate — which only bites once CODEOWNERS exists.
   2. (Optional) Drop in templates/pull_request_template.md.
-  3. A bot/App check (e.g. clud-bug-review) is ADVISORY here and does NOT satisfy the
-     human approval. To ALSO require the clud-bug check, layer it at the org level or
-     add a required_status_checks rule in the UI.
+  3. A bot/App check is ADVISORY here and does NOT satisfy the human approval.
 EOF
   ;;
 *)
   cat >&2 <<EOF
   1. Add a 'Require status checks to pass' rule with your CI workflow names via
-     Settings -> Rules -> Rulesets -> '$RULESET_NAME' -> Require status checks to pass.
-     (The baseline ruleset ships without this rule because GitHub's API rejects an empty list.)
+     Settings -> Rules -> Rulesets -> '$RULESET_NAME' -> Require status checks to pass,
+     unless you already passed them with --extra-check.
+     (The preset ships without this rule because GitHub's API rejects an empty list.)
   2. (Optional) Drop in templates/CODEOWNERS and templates/pull_request_template.md.
   3. Confirm an AI reviewer GitHub App (e.g. clud-bug, CodeRabbit) is installed and
      configured to comment on every PR, so the thread-resolution gate has something to gate on.

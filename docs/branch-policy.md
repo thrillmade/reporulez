@@ -139,8 +139,11 @@ touching an existing `dev`). It is also a **dry run by default** and creates onl
 
 ## What's still manual
 
-- **Ask B (reporulez#71):** a check that fails when a repo's `.github/dependabot.yml` lacks
-  `target-branch: "dev"` on every `updates` entry. Not built yet.
+- **Ask B (reporulez#71):** the check that fails when a repo's `.github/dependabot.yml` lacks
+  `target-branch: "dev"` on every `updates` entry is built
+  (`bin/check-dependabot-target.sh`, run by the reusable workflow
+  `.github/workflows/dependabot-target-check.yml`). Each repo still has to call that workflow
+  from one of its own.
 - **Ask C:** a reusable "close linked issues when a PR merges into `dev`" workflow, so ruling 6
   stops being manual. Not built yet.
 - **Bot PR bases outside this repo's control** (ask E): a bot that opens PRs against a fixed
